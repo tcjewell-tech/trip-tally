@@ -1,0 +1,39 @@
+# Dependencies and build output
+node_modules
+dist
+dist-ssr
+src-tauri/target
+src-tauri/gen/schemas
+coverage
+
+# Secrets: only .env.example is ever committed
+.env
+.env.*
+!.env.example
+
+# Receipts, scans, and exports never enter the repo (app icons are the one exception)
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+*.xlsx
+!src-tauri/icons/**
+
+# Review bundles (npm run bundle) and session handoff notes: local scratch only
+review-bundle*.md
+HANDOFF.md
+
+# Logs
+*.log
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.local
+.idea
+.vscode/*
+!.vscode/extensions.json
+*.sw?

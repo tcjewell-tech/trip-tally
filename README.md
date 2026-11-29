@@ -1,0 +1,39 @@
+# TripTally
+
+A personal desktop app for reconciling travel receipts against JTR/FTR rules before filing a DTS voucher. Built with Tauri v2 (React + TypeScript + Rust).
+
+**Status:** workshop scaffold only. The app opens a "TripTally — Workshop Ready" screen; no features are built yet.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 24.2 or newer and the [Rust toolchain](https://rustup.rs). On Windows, Tauri also needs the Microsoft C++ Build Tools and WebView2 ([Tauri prerequisites](https://tauri.app/start/prerequisites/)).
+
+```
+npm install
+npm run tauri dev
+```
+
+## Check it
+
+```
+npm run lint
+npm test
+npm run build
+cd src-tauri
+cargo fmt --check
+cargo clippy -- -D warnings
+cargo test
+```
+
+## Where things are
+
+| File | What it is |
+|---|---|
+| `CLAUDE.md` | Rules for anyone (person or AI) changing this code |
+| `DESIGN.md` | The design system; `src/theme/tokens.css` implements it |
+| `DECISIONS.md` | Why the big choices were made |
+| `VERIFY.md` | What has actually been tested, and what has not |
+| `scripts/bundle-review.mjs` | Packs the code into one file for an outside review (`npm run bundle`) |
+| `.github/workflows/ci.yml` | The checks GitHub runs on every push |
+
+To use the Claude API later, copy `.env.example` to `.env` and put your own key in it. `.env` is never committed.

@@ -1,0 +1,33 @@
+/* Hello World layout. Tokens only: see src/theme/tokens.css. */
+
+.workshop {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-xl);
+}
+
+.workshop-card {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-xl);
+  background: var(--color-surface);
+  border: var(--hairline) solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.workshop-card > * {
+  margin: 0;
+}
+
+.workshop-card .text-section-heading {
+  padding-top: var(--space-md);
+  border-top: var(--hairline) solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+}
+
+.workshop-row {
+  display: flex;
+  gap: var(--space-sm);
+}

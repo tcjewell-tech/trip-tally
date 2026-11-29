@@ -1,0 +1,42 @@
+# Decisions
+
+Short records of choices that would be expensive to reverse. Newest at the bottom. Changing one needs the owner's approval and a new entry; do not edit an old entry.
+
+ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" and "Consequences" lines were written up at scaffold time; the owner should correct any that miss the real reason.
+
+## ADR-001: Tier 1 personal desktop app on Tauri v2
+
+- **Status:** Accepted (before Phase 4)
+- **Decision:** TripTally is a Tier 1 personal desktop app built with Tauri v2: React + TypeScript for the window, Rust for everything behind it.
+- **Why:** One user on two Windows machines, working with local receipt files. A desktop app reads a local folder directly, needs no hosting, and has no app store review.
+- **Consequences:** No web or mobile build. Filesystem, export, and API work happen in Rust; the UI talks to Rust through Tauri commands.
+
+## ADR-002: Laptop and desktop sync through a Google Drive trip folder
+
+- **Status:** Accepted (before Phase 4)
+- **Decision:** Each trip lives in a folder that Google Drive already syncs between the laptop and the desktop. The app keeps trip state in a `trip.json` file in that folder and checks its timestamp to detect a newer copy from the other machine. There is no cloud backend.
+- **Why:** Zero servers to run, pay for, or secure. Receipts stay in storage the owner already controls.
+- **Consequences:** Sync is only as fast as Google Drive. The app must handle the case where both machines changed the trip before Drive caught up. The Drive folder location is a per-machine setting and is never committed.
+
+## ADR-003: `ANTHROPIC_API_KEY` stays in a local `.env` read only by Rust
+
+- **Status:** Accepted (before Phase 4)
+- **Decision:** The Claude API key lives in a local `.env` file that is gitignored. Only the Rust backend reads it. The frontend never receives it.
+- **Why:** Anything given to the web layer can be read out of the app. Vite also ships every `VITE_`-prefixed variable to the frontend, so the key must never carry that prefix.
+- **Consequences:** All Claude API calls are made from Rust. `.env.example` documents the variable name with a placeholder value. Each machine needs its own `.env`.
+
+## ADR-004: JTR/FTR rules live in a readable JSON config, not in LLM prompts
+
+- **Status:** Accepted (before Phase 4)
+- **Decision:** Reimbursement rules (what is allowed, caps, rates) are stored in a JSON config file that a person can open and check against the regulation. The calculation code reads that file. Claude is used to read receipts, not to decide what the regulations say.
+- **Why:** A rule in a prompt cannot be audited or tested, and a model can state a wrong number confidently. A rule in a file can be read, cited, diffed, and unit-tested.
+- **Consequences:** Every rule value needs a source the owner has confirmed. When a regulation changes, the JSON changes and the tests show what moved.
+
+## ADR-005: Phase 4 scaffold defaults
+
+- **Status:** Provisional. Set while scaffolding; the owner can overturn any of them.
+- **Decisions:**
+  - `npm run lint` is the TypeScript type-check (`tsc --noEmit`) with the strict and unused-code flags from the starter template. ESLint is not installed because it is a new dependency and needs approval.
+  - CI runs the frontend job on Linux and the Rust job on Windows, the only platform the app ships on. A newer push to the same branch cancels the older run.
+  - Inter and JetBrains Mono are named in the font tokens but not bundled. Bundling them means adding font files or packages and needs approval.
+  - Light or dark mode follows the operating system. No in-app switch.
