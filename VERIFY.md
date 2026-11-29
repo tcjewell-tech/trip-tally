@@ -9,7 +9,7 @@ A claim moves from asserted to verified only when someone runs the check and rec
 
 ## Verified
 
-Environment for every row: Windows 10, Node 26.13.0, npm 11.20.0, rustc and cargo 1.98.1, on 2026-11-29, against the uncommitted Phase 4 working tree.
+Environment for rows 1 to 16: Windows 10, Node 26.13.0, npm 11.20.0, rustc and cargo 1.98.1, on 2026-11-29, against the uncommitted Phase 4 working tree.
 
 | # | Check | Result |
 |---|---|---|
@@ -29,23 +29,21 @@ Environment for every row: Windows 10, Node 26.13.0, npm 11.20.0, rustc and carg
 | 14 | Contrast of the `DESIGN.md` color pairs | [verified] Computed with the WCAG formula. 20 of 26 pairs pass 4.5:1. The 6 that fail are listed in `DESIGN.md` section 7. |
 | 15 | `npm install` | [verified] "found 0 vulnerabilities" across 100 packages. |
 | 16 | GitHub Action versions in `ci.yml` | [verified] `actions/checkout` v7, `actions/setup-node` v7, and `Swatinem/rust-cache` v2 were the latest release lines on the GitHub API. |
+| 17 | GitHub Actions CI on the first push (commit `11fbf3b`, 2026-11-29, GitHub-hosted `ubuntu-latest` and `windows-latest` runners) | [verified] Both jobs succeeded: "Frontend (lint, test, build)" and "Rust (fmt, clippy, test)". Run: https://github.com/tcjewell-tech/trip-tally/actions/runs/46302771036. The Windows runner did ship clippy and rustfmt. |
+| 18 | `npm run tauri dev` on Windows 10, 2026-11-29 (owner's screenshot of the running window) | [verified] The window rendered the "TripTally — Workshop Ready" card in dark mode and its bottom line read "Rust backend ready", so the round trip from the window to the Rust `backend_status` command works. The screenshot did not include the title bar, so the window title "TripTally" was not confirmed. |
 
 ## Asserted
 
-- [asserted] **CI will be green on GitHub.** The workflow runs the same commands that pass locally, but nothing has been pushed, so it has never run. It also assumes GitHub's Windows runner ships Rust with clippy and rustfmt.
-- [asserted] **The desktop window shows "Rust backend ready".** The Rust command is unit-tested and the UI call is tested against a mock, but the real round trip between the window and Rust has not been watched. In a plain browser the line reads "Rust backend not connected", which is correct there.
 - [asserted] **The API key cannot reach the frontend.** Vite only exposes variables that start with `VITE_`, and no code reads `ANTHROPIC_API_KEY` yet. There is nothing to test until the Claude client exists.
 - [asserted] **Fonts fall back cleanly.** Inter and JetBrains Mono are not bundled. On a machine without them the app uses the system UI and monospace fonts; the look on such a machine has not been compared with the Stitch screens.
 - [asserted] **Node 24.2 is the minimum for the bundler.** It uses `import.meta.main`. Only Node 26.13.0 was actually run.
 
 ## Never Tested
 
-- `npm run tauri dev`: the real desktop window has not been opened.
 - `npm run tauri build`: no installer has been built or installed.
-- The GitHub Actions workflow.
 - The second machine: clone, install, build, run.
 - macOS and Linux.
-- The window's 1280 by 800 minimum size, the dark theme inside WebView2, and switching the OS theme while the app runs.
+- The window's 1280 by 800 minimum size, the light theme inside WebView2 (dark was seen in row 18), and switching the OS theme while the app runs.
 - Keyboard focus rings, screen readers, and high-DPI displays.
 - The bundler on a large repo, and how many real secrets its pattern scan would miss. It knows common key formats, email addresses, and home-folder paths. It cannot recognise a bare name or a machine name.
 - Every P0 feature, because none exists: folder watcher, Claude API client, JTR/FTR engine, `.xlsx` export, receipt bundler, Google Drive sync.
