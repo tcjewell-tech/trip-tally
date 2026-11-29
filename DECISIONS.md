@@ -40,3 +40,10 @@ ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" a
   - CI runs the frontend job on Linux and the Rust job on Windows, the only platform the app ships on. A newer push to the same branch cancels the older run.
   - Inter and JetBrains Mono are named in the font tokens but not bundled. Bundling them means adding font files or packages and needs approval.
   - Light or dark mode follows the operating system. No in-app switch.
+
+## ADR-006: Contrast fixes and pill badges
+
+- **Status:** Accepted (owner, 2026-11-29)
+- **Decision:** The four status colors and the dark primary button text that missed the 4.5:1 contrast minimum were changed in `DESIGN.md` and `src/theme/tokens.css`. Status badges are pill-shaped. The old and new values, measured ratios, and the source of each value are in `DESIGN.md` section 7.
+- **Why:** `DESIGN.md` section 6 requires 4.5:1 in both modes, and the Stitch handoff contradicted itself on badge shape.
+- **Consequences:** `DESIGN.md` section 1 no longer matches the Stitch handoff verbatim. The dark `danger` value is the one color that did not come from the Stitch export.
