@@ -17,11 +17,11 @@
   --color-accent-subtle: #EFF6FF;
   --color-border: #CBD5E1;
   --color-border-subtle: #E2E8F0;
-  --color-success: #059669;
+  --color-success: #065F46;
   --color-success-bg: #ECFDF5;
-  --color-warning: #D97706;
+  --color-warning: #92400E;
   --color-warning-bg: #FFFBEB;
-  --color-danger: #DC2626;
+  --color-danger: #991B1B;
   --color-danger-bg: #FEF2F2;
 
   /* §4 Button tiers, light */
@@ -57,6 +57,7 @@
 
   /* §4 and §7 Shape and focus */
   --radius: 4px;
+  --radius-pill: 9999px; /* status badges only */
   --hairline: 1px;
   --focus-ring: 2px solid var(--color-accent);
   --focus-ring-offset: 2px;
@@ -79,13 +80,13 @@
     --color-success-bg: #064E3B4D;
     --color-warning: #F59E0B;
     --color-warning-bg: #78350F4D;
-    --color-danger: #EF4444;
+    --color-danger: #F87171;
     --color-danger-bg: #7F1D1D4D;
 
     /* §7 Button tiers, dark (only the values that do not follow the light mapping) */
     --button-primary-bg: var(--color-accent);
     --button-primary-bg-hover: #4D8EFF;
-    --button-primary-text: var(--color-text-primary);
+    --button-primary-text: var(--color-background);
     --button-secondary-bg-hover: var(--color-surface-subtle);
     --button-secondary-text: var(--color-text-primary);
   }

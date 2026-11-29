@@ -26,11 +26,12 @@ Environment for rows 1 to 16: Windows 10, Node 26.13.0, npm 11.20.0, rustc and c
 | 11 | The token guard fails when it should | [verified] Adding `color: #ff0000` to `src/App.css` made `npm test` fail in "no hardcoded colors outside tokens.css". The line was removed and the suite passed again. |
 | 12 | Hello World screen renders from tokens | [verified] Opened `npm run dev` in a Chromium browser pane, light and dark. Computed styles matched `DESIGN.md`: background `#F8FAFC` / `#0B0F19`, card `#FFFFFF` / `#131B2E` with a 1px `#CBD5E1` / `#2A374F` border and 4px radius, title 700 18px, section heading 600 13px uppercase, figures 600 15px and 13px in the mono stack with `tabular-nums`, all three button tiers in both modes. No console errors. |
 | 13 | `.gitignore` | [verified] `git check-ignore` reports `.env`, `.env.local`, `receipt.pdf`, `scan.jpg`, `docs/shot.png`, `node_modules/`, `dist/`, `src-tauri/target/`, and `review-bundle.md` as ignored. `.env.example`, `src-tauri/icons/*`, `package-lock.json`, and `src-tauri/Cargo.lock` are trackable. |
-| 14 | Contrast of the `DESIGN.md` color pairs | [verified] Computed with the WCAG formula. 20 of 26 pairs pass 4.5:1. The 6 that fail are listed in `DESIGN.md` section 7. |
+| 14 | Contrast of the `DESIGN.md` color pairs | [verified] Computed with the WCAG formula. 20 of 26 pairs passed 4.5:1 at the scaffold. The 6 that failed were changed; see row 19. |
 | 15 | `npm install` | [verified] "found 0 vulnerabilities" across 100 packages. |
 | 16 | GitHub Action versions in `ci.yml` | [verified] `actions/checkout` v7, `actions/setup-node` v7, and `Swatinem/rust-cache` v2 were the latest release lines on the GitHub API. |
 | 17 | GitHub Actions CI on the first push (commit `11fbf3b`, 2026-11-29, GitHub-hosted `ubuntu-latest` and `windows-latest` runners) | [verified] Both jobs succeeded: "Frontend (lint, test, build)" and "Rust (fmt, clippy, test)". Run: https://github.com/tcjewell-tech/trip-tally/actions/runs/46302771036. The Windows runner did ship clippy and rustfmt. |
 | 18 | `npm run tauri dev` on Windows 10, 2026-11-29 (owner's screenshot of the running window) | [verified] The window rendered the "TripTally — Workshop Ready" card in dark mode and its bottom line read "Rust backend ready", so the round trip from the window to the Rust `backend_status` command works. The screenshot did not include the title bar, so the window title "TripTally" was not confirmed. |
+| 19 | Contrast after the 2026-11-29 color changes (`DESIGN.md` section 7, "Contrast changes") | [verified] Recomputed with the WCAG formula. The six pairs that failed in row 14 now measure 7.29, 6.84, 7.60, 5.67, 5.21 and 6.04. The new status colors also pass on `surface`, `background` and `surfaceSubtle`. Not looked at on screen in the real window. |
 
 ## Asserted
 
@@ -53,4 +54,5 @@ Environment for rows 1 to 16: Windows 10, Node 26.13.0, npm 11.20.0, rustc and c
 - `src-tauri/tauri.conf.json` still has the starter template's `"csp": null` (no Content Security Policy). Set one before the window renders receipt content or anything from the network.
 - The starter template's opener plugin (`tauri-plugin-opener`, `opener:default` permission) is installed and unused.
 - `npm run lint` is a type-check only (DECISIONS.md, ADR-005).
-- Six color pairs miss the 4.5:1 contrast minimum, and two design questions are open (`DESIGN.md` section 7).
+- One design question is open: the light-mode primary button color (`DESIGN.md` section 7).
+- No test recomputes contrast; a later color change could drop below 4.5:1 without failing the build.

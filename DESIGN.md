@@ -19,11 +19,11 @@ High-contrast financial utility with explicit WCAG AA/AAA compliance:
 | `accentSubtle` | `#EFF6FF` (Blue-50) | `#1E3A8A33` | Selected row highlight, active ruleset indicator |
 | `border` | `#CBD5E1` (Slate-300) | `#2A374F` | Crisp 1px hairlines separating split-panes & tables |
 | `borderSubtle` | `#E2E8F0` (Slate-200) | `#1E293B` | Internal cell borders, subtle dividers |
-| `success` | `#059669` (Emerald-600)| `#10B981` | Verified receipts, compliant expenses |
+| `success` | `#065F46` (Emerald-800)| `#10B981` | Verified receipts, compliant expenses |
 | `successBg` | `#ECFDF5` (Emerald-50) | `#064E3B4D` | Verified badges and banners |
-| `warning` | `#D97706` (Amber-600)  | `#F59E0B` | Over-cap warnings, missing required data |
+| `warning` | `#92400E` (Amber-800)  | `#F59E0B` | Over-cap warnings, missing required data |
 | `warningBg` | `#FFFBEB` (Amber-50)   | `#78350F4D` | Warning banners and pills |
-| `danger` | `#DC2626` (Red-600)    | `#EF4444` | Non-reimbursable items (alcohol, valet, LDW) |
+| `danger` | `#991B1B` (Red-800)    | `#F87171` | Non-reimbursable items (alcohol, valet, LDW) |
 | `dangerBg` | `#FEF2F2` (Red-50)     | `#7F1D1D4D` | Unallowable cost flags, error pills |
 
 ---
@@ -70,7 +70,7 @@ Font Family: System UI / Inter with `font-feature-settings: "tnum" 1, "cv05" 1` 
 
 ## 7. Implementation Notes (added at the Phase 4 scaffold, not part of the Stitch handoff)
 
-Sections 1 to 6 are the Stitch "Mini DESIGN.md" handoff, unchanged. This section records how they map to code and the values the handoff left open. Every value below comes from the same Stitch export (its long-form "Ledger Precision" light and dark systems and its screen code). Nothing here was invented.
+Sections 1 to 6 are the Stitch "Mini DESIGN.md" handoff, with four status colors in section 1 changed by the owner on 2026-11-29 to meet the 4.5:1 contrast minimum (see "Contrast changes" below). This section records how the sections map to code and the values the handoff left open. Every value below comes from the same Stitch export (its long-form "Ledger Precision" light and dark systems and its screen code) unless a row says otherwise.
 
 ### Code tokens
 
@@ -82,7 +82,8 @@ Light or dark follows the operating system setting. There is no in-app switch ye
 
 | Item | Value | Source |
 |---|---|---|
-| Dark primary button | `accent` background, `textPrimary` text, hover `#4D8EFF` | Ledger Precision Dark, dark screen code |
+| Dark primary button | `accent` background, `background` text (dark text on blue), hover `#4D8EFF` | Ledger Precision Dark, dark screen code; text color changed from `textPrimary` for contrast |
+| Badge shape | Pill, `9999px` radius (`--radius-pill`), status badges only | Ledger Precision Dark; owner's decision 2026-11-29 |
 | Dark secondary button | `surface` background, `border` border, `textPrimary` text, hover `surfaceSubtle` | Ledger Precision Dark |
 | Dark ghost button | transparent, `textSecondary` text, hover `surfaceSubtle` | Ledger Precision Dark |
 | Figure font | JetBrains Mono, then the system monospace font | Ledger Precision (light and dark) |
@@ -90,10 +91,21 @@ Light or dark follows the operating system setting. There is no in-app switch ye
 
 Inter and JetBrains Mono are not bundled with the app. Where they are not installed, text falls back to the system UI and system monospace fonts.
 
+### Contrast changes (owner approved, 2026-11-29)
+
+Six pairs measured below the 4.5:1 minimum in section 6. Each was changed; ratios are WCAG contrast, badge backgrounds blended over `surface`.
+
+| Pair | Was | Now | Ratio before → after | Source of the new value |
+|---|---|---|---|---|
+| Light `success` on `successBg` | `#059669` | `#065F46` | 3.58 → 7.29 | Ledger Precision (light) badge text |
+| Light `warning` on `warningBg` | `#D97706` | `#92400E` | 3.07 → 6.84 | Ledger Precision (light) badge text |
+| Light `danger` on `dangerBg` | `#DC2626` | `#991B1B` | 4.41 → 7.60 | Ledger Precision (light) badge text |
+| Dark `danger` on `dangerBg` | `#EF4444` | `#F87171` | 4.17 → 5.67 | Not in the Stitch export. One step lighter in the same red family (Red-400). The export's own dark error color `#FFB4AB` (9.24) is the alternative |
+| Dark primary button text | `textPrimary` | `background` | 3.52 → 5.21 | Existing token |
+| Dark primary button text, hover | `textPrimary` | `background` | 3.03 → 6.04 | Existing token |
+
 ### Open questions for the owner
 
 Decide each one before the feature that needs it. Until then the tokens follow sections 1 to 6 as written.
 
-1. **Contrast below the 4.5:1 minimum in section 6.** Measured ratios: light `success` on `successBg` 3.58, light `warning` on `warningBg` 3.07, light `danger` on `dangerBg` 4.41, dark `danger` on `dangerBg` 4.17, dark primary button text 3.52 (3.03 on hover). Everything else measured passes. The long-form light system uses darker badge text (`#065F46`, `#92400E`, `#991B1B`), which may be the intended fix.
-2. **Badge shape.** Section 5 says "pill background" and the dark long-form system says pill. The light long-form system says badges are never pill-shaped and use the 4px radius.
-3. **Primary button color in light mode.** Section 1 lists `accent` for "Primary CTAs", section 4 makes the primary button slate-900. The tokens follow section 4.
+1. **Primary button color in light mode.** Section 1 lists `accent` for "Primary CTAs", section 4 makes the primary button slate-900. The tokens follow section 4. Recommendation: keep slate-900 (white text measures 17.85 on it; 6.70 on `accent`) and keep `accent` for selection, links and focus rings.
