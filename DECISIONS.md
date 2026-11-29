@@ -47,3 +47,10 @@ ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" a
 - **Decision:** The four status colors and the dark primary button text that missed the 4.5:1 contrast minimum were changed in `DESIGN.md` and `src/theme/tokens.css`. Status badges are pill-shaped. The old and new values, measured ratios, and the source of each value are in `DESIGN.md` section 7.
 - **Why:** `DESIGN.md` section 6 requires 4.5:1 in both modes, and the Stitch handoff contradicted itself on badge shape.
 - **Consequences:** `DESIGN.md` section 1 no longer matches the Stitch handoff verbatim. The dark `danger` value is the one color that did not come from the Stitch export.
+
+## ADR-007: JTR/FTR calculation logic lives in Rust
+
+- **Status:** Accepted (owner, 2026-11-29)
+- **Decision:** The JTR/FTR calculation code is written in Rust, in `src-tauri/src/`. It stays pure (CLAUDE.md, architecture rule 2): plain data in, plain result out. The frontend displays results and never recomputes them.
+- **Why:** The rules JSON file and the `.xlsx` export are already Rust-side, so the numbers never cross to the window and back, and there is one tested copy of each rule. `serde_json`, which reads the rules file, is already a dependency.
+- **Consequences:** Every rule is tested with `cargo test`. The frontend needs a Tauri command for each result it shows. Moving the logic to TypeScript later would mean rewriting the rules and their tests.

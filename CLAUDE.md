@@ -2,7 +2,7 @@
 
 Personal desktop app (Tier 1) that reconciles travel receipts against JTR/FTR rules for DTS vouchers.
 
-Status: Phase 4 scaffold. The app shows a tokenized Hello World screen. No P0 feature exists yet (no folder watcher, Claude API client, JTR/FTR engine, `.xlsx` export, or receipt bundler).
+Status: Phase 4 scaffold complete; Phase 5 not started. The app shows a tokenized Hello World screen. No P0 feature exists yet (no folder watcher, Claude API client, JTR/FTR engine, `.xlsx` export, or receipt bundler).
 
 ## Stack (locked)
 
@@ -38,7 +38,7 @@ The six checks (lint, test, build, fmt, clippy, cargo test) must pass locally an
 2. **JTR/FTR calculation logic is pure.** Plain data in, plain result out: no file access, no network, no clock, no Tauri types. Every rule has a unit test. Rule values come from the JSON rules config (DECISIONS.md, ADR-004), never from constants in code and never from an LLM answer.
 3. **The API key stays in Rust.** `ANTHROPIC_API_KEY` lives only in a local `.env` file that only the Rust backend reads. Never give it a `VITE_` prefix, never pass it to the frontend, never log it.
 
-Which side (Rust or TypeScript) holds the calculation logic is not decided yet. Ask the owner before writing the first rule.
+The calculation logic lives in Rust (DECISIONS.md, ADR-007). The frontend only displays results it gets through Tauri commands; it never recomputes them.
 
 ## UI guardrail: DESIGN.md tokens only
 
