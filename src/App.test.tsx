@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
@@ -44,6 +44,24 @@ test("Trips Home saves the pasted folder and lists its trips", async () => {
   expect(row).toHaveTextContent("2 receipts");
   expect(screen.getByText("X:\\Trips")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "+ New Trip" })).toBeInTheDocument();
+});
+
+test("Browse fills the path from the folder picker and leaves it alone on cancel", async () => {
+  backend({ get_trips_root: { path: null, exists: false }, pick_folder: "X:\\Picked" });
+  render(<App />);
+  const path = await screen.findByLabelText("Trips folder path");
+  const browse = screen.getByRole("button", { name: "Browse…" });
+
+  fireEvent.click(browse);
+
+  await waitFor(() => expect(path).toHaveValue("X:\\Picked"));
+  expect(invoke).toHaveBeenCalledWith("pick_folder");
+
+  backend({ pick_folder: null });
+  fireEvent.click(browse);
+
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  expect(path).toHaveValue("X:\\Picked");
 });
 
 test("Trips Home warns without blocking when the trips folder is missing", async () => {

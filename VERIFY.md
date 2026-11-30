@@ -45,10 +45,19 @@ Rows 20 to 25: P0 #1 (trip workspace and receipt ingestion), branch `feat/worksp
 | 25 | Screens in a Chromium browser pane with a stand-in backend, dark and light | [verified] Trips Home, the New Trip form (opens as a true modal, shows its six errors, closes on Escape), the Trip Dashboard with all four status badges, and the conflict banner rendered from tokens with no console errors. Not compared side by side with the Stitch screens. |
 | 26 | The real window, end to end: `npm run tauri dev` on Windows 10, driven by a script over WebView2 remote debugging, with the trips folder on a local NTFS disk | [verified] All 9 steps passed. A fresh install showed the onboarding card. A missing folder was refused and a real one saved. The New Trip form created the trip folder, `raw/`, and `trip.json`. The trip opened as "In sync". A file written into `raw/` appeared in the queue as Pending by itself after 3.6 seconds, and a `.txt` beside it was ignored. `ingest_receipt_files` stored a same-named file as `_2` and left the first untouched. Rewriting `trip.json` from outside raised the conflict banner, `save_trip` was refused without overwriting, "Reload Latest" cleared it, and "Keep Mine & Save Backup" kept the other version as a `trip.backup` file. "← All Trips" went back and the watcher stopped. The test settings file and folders were deleted afterwards. |
 
+Rows 27 to 29: the "Browse…" button for the trips folder, branch `feat/trips-folder-browse`, 2026-11-29, same machine and tool versions, against the uncommitted working tree.
+
+| # | Check | Result |
+|---|---|---|
+| 27 | The six checks | [verified] `npm run lint` exit 0. `npm test` exit 0, 22 tests passed (one new: Browse fills the path, and a cancelled picker leaves it alone). `npm run build` exit 0. `cargo fmt --check` and `cargo clippy -- -D warnings` exit 0. `cargo test` exit 0, 8 passed. |
+| 28 | What adding `tauri-plugin-dialog` does to `Cargo.lock` | [verified] With `default-features = false`: 441 packages become 444. Added: `tauri-plugin-dialog` 2.8.4, `tauri-plugin-fs` 2.7.1, `rfd` 0.17.2. Changed: none; `tauri` stays 2.13.0. With default features on, Cargo changed 80 packages, including `tauri` 2.13.0 to 2.12.7 and `wry` 0.58.2 to 0.57.4, so that form was not kept. Licenses read from `cargo metadata`: Apache-2.0 OR MIT for the two plugins, MIT for `rfd`. |
+| 29 | "Browse…" in the real window (`npm run tauri dev`, Windows 10, driven by a script) | [verified] Clicking "Browse…" opened the Windows folder picker titled "Choose your trips folder". Cancelling it left the path field unchanged and the window responsive. |
+
 ## Asserted
 
 - [asserted] **The API key cannot reach the frontend.** Vite only exposes variables that start with `VITE_`, and no code reads `ANTHROPIC_API_KEY` yet. There is nothing to test until the Claude client exists.
 - [asserted] **Fonts fall back cleanly.** Inter and JetBrains Mono are not bundled. On a machine without them the app uses the system UI and monospace fonts; the look on such a machine has not been compared with the Stitch screens.
+- [asserted] **Picking a folder with "Browse…" fills the path and saves.** The script in row 29 failed to pick a folder (it typed into the wrong control). While that picker was open, the window moved on to the trips list for a real, existing folder, which the script cannot do, so the owner most likely picked a folder and pressed "Use this folder" by hand. Not yet confirmed by the owner.
 - [asserted] **Node 24.2 is the minimum for the bundler.** It uses `import.meta.main`. Only Node 26.13.0 was actually run.
 
 ## Never Tested
@@ -70,7 +79,7 @@ Rows 20 to 25: P0 #1 (trip workspace and receipt ingestion), branch `feat/worksp
 - The starter template's opener plugin (`tauri-plugin-opener`, `opener:default` permission) is installed and unused.
 - `npm run lint` is a type-check only (DECISIONS.md, ADR-005).
 - Two design questions are open: the light-mode primary button color and the dark-mode Parsing badge text (`DESIGN.md` section 7).
-- The trips folder is chosen by pasting its path. A "Browse" button needs a native folder picker (`tauri-plugin-dialog`), which is a new dependency and waits for the owner's approval.
+- The folder picker has no Linux backend: `tauri-plugin-dialog` is added with its default `gtk3` feature off (DECISIONS.md, ADR-009). The app ships on Windows only.
 - The folder watcher polls every 2 seconds instead of using the `notify` crate named in the feature brief (DECISIONS.md, ADR-008).
 - The conflict check compares modified times only. An outside change in the same clock tick as a local save, or on a disk that keeps 2-second times, would be missed.
 - A trip whose `trip.json` cannot be read is left out of the trips list without a message.
