@@ -109,3 +109,4 @@ Six pairs measured below the 4.5:1 minimum in section 6. Each was changed; ratio
 Decide each one before the feature that needs it. Until then the tokens follow sections 1 to 6 as written.
 
 1. **Primary button color in light mode.** Section 1 lists `accent` for "Primary CTAs", section 4 makes the primary button slate-900. The tokens follow section 4. Recommendation: keep slate-900 (white text measures 17.85 on it; 6.70 on `accent`) and keep `accent` for selection, links and focus rings.
+2. **Parsing badge text in dark mode.** Section 5 asks for blue text on the blue badge background. In dark mode `accent` on `accentSubtle` measures 4.30 over `surface`, under the 4.5:1 minimum (light mode measures 6.16 and passes). Until this is decided, `tokens.css` uses `textPrimary` for that text in dark mode (15.12) through `--badge-parsing-text`. No receipt can reach the Parsing status yet.

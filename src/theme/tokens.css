@@ -35,6 +35,9 @@
   --button-ghost-bg-hover: var(--color-surface-subtle);
   --button-ghost-text: var(--color-text-secondary);
 
+  /* §5 Parsing badge text: blue in light. Dark overrides it, see below. */
+  --badge-parsing-text: var(--color-accent);
+
   /* §2 Typography roles (font shorthand: weight size/line-height family) */
   --font-sans: Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -89,6 +92,9 @@
     --button-primary-text: var(--color-background);
     --button-secondary-bg-hover: var(--color-surface-subtle);
     --button-secondary-text: var(--color-text-primary);
+
+    /* accent on accentSubtle measures 4.30 in dark, under the 4.5 minimum (DESIGN.md §7, open question 2). */
+    --badge-parsing-text: var(--color-text-primary);
   }
 }
 

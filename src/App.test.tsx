@@ -1,19 +1,92 @@
-import { render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
+import { backend } from "./test-setup";
+import type { LoadedTrip, TripSummary } from "./types";
 
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn().mockResolvedValue("Rust backend ready"),
-}));
+const summary: TripSummary = {
+  trip_path: "X:\\Trips\\Winter Course",
+  name: "Winter Course",
+  start_date: "2026-01-12",
+  end_date: "2026-01-16",
+  ruleset: "JTR",
+  receipt_count: 2,
+};
 
-test("renders the Workshop Ready screen with all three button tiers", async () => {
+test("Trips Home shows the onboarding card when no trips folder is chosen", async () => {
+  backend({ get_trips_root: { path: null, exists: false } });
   render(<App />);
 
   expect(
-    screen.getByRole("heading", { name: "TripTally — Workshop Ready" }),
+    await screen.findByRole("heading", { name: "Choose your trips folder" }),
   ).toBeInTheDocument();
-  for (const tier of ["Primary", "Secondary", "Ghost"]) {
-    expect(screen.getByRole("button", { name: tier })).toBeInTheDocument();
-  }
-  expect(await screen.findByText("Rust backend ready")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Use this folder" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "+ New Trip" })).not.toBeInTheDocument();
+});
+
+test("Trips Home saves the pasted folder and lists its trips", async () => {
+  backend({
+    get_trips_root: { path: null, exists: false },
+    set_trips_root: { path: "X:\\Trips", exists: true },
+    list_trips: [summary],
+  });
+  render(<App />);
+
+  fireEvent.change(await screen.findByLabelText(/Trips folder path/), {
+    target: { value: "X:\\Trips" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Use this folder" }));
+
+  const row = await screen.findByRole("button", { name: /Winter Course/ });
+  expect(invoke).toHaveBeenCalledWith("set_trips_root", { path: "X:\\Trips" });
+  expect(row).toHaveTextContent("JTR");
+  expect(row).toHaveTextContent("2 receipts");
+  expect(screen.getByText("X:\\Trips")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "+ New Trip" })).toBeInTheDocument();
+});
+
+test("Trips Home warns without blocking when the trips folder is missing", async () => {
+  backend({ get_trips_root: { path: "X:\\Trips", exists: false } });
+  render(<App />);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Trips folder not found");
+  expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalledWith("list_trips");
+});
+
+test("opening a trip shows its dashboard, and All Trips goes back", async () => {
+  const loaded: LoadedTrip = {
+    trip_path: summary.trip_path,
+    last_modified_ms: 1,
+    trip: {
+      id: "trip-1",
+      name: "Winter Course",
+      start_date: "2026-01-12",
+      end_date: "2026-01-16",
+      location: "Test City",
+      ruleset: "JTR",
+      lodging_cap_cents: 10000,
+      mie_cap_cents: 5000,
+      default_payment_method: "Gtcc",
+      receipts: [],
+    },
+  };
+  backend({
+    get_trips_root: { path: "X:\\Trips", exists: true },
+    list_trips: [summary],
+    open_trip: loaded,
+    close_trip: null,
+  });
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: /Winter Course/ }));
+
+  expect(await screen.findByRole("heading", { name: "Receipt Queue" })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("open_trip", { tripPath: summary.trip_path });
+
+  fireEvent.click(screen.getByRole("button", { name: "← All Trips" }));
+
+  expect(await screen.findByRole("heading", { name: "Trips" })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("close_trip");
 });

@@ -54,3 +54,14 @@ ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" a
 - **Decision:** The JTR/FTR calculation code is written in Rust, in `src-tauri/src/`. It stays pure (CLAUDE.md, architecture rule 2): plain data in, plain result out. The frontend displays results and never recomputes them.
 - **Why:** The rules JSON file and the `.xlsx` export are already Rust-side, so the numbers never cross to the window and back, and there is one tested copy of each rule. `serde_json`, which reads the rules file, is already a dependency.
 - **Consequences:** Every rule is tested with `cargo test`. The frontend needs a Tauri command for each result it shows. Moving the logic to TypeScript later would mean rewriting the rules and their tests.
+
+## ADR-008: `trip.json` format, conflict rule, and a polling folder watcher
+
+- **Status:** Provisional. Set while building P0 #1; the owner can overturn any of them.
+- **Decisions:**
+  - `trip.json` field names are snake_case and match the Rust structs in `src-tauri/src/trip.rs`. Money is whole cents (`lodging_cap_cents`, `mie_cap_cents`) and times are milliseconds since 1970 (`ingested_at_ms`), so neither passes through a floating-point number or a date library. Receipts are listed by a path relative to the trip folder (`raw/taxi.pdf`).
+  - A save is refused with a `SyncConflict` when `trip.json`'s modified time on disk is not the one recorded when it was loaded. The app never merges two versions: the owner picks "Reload Latest" or "Keep Mine & Save Backup", and the second keeps the other version as `trip.backup-<time>.json`.
+  - The folder watcher looks at the open trip's `raw/` folder every 2 seconds using the Rust standard library. A new file is registered once its size and modified time are the same on two looks in a row. The `notify` crate was not added because a new crate needs the owner's approval and polling needed none.
+  - The trips folder path is a per-machine setting stored in the operating system's app-config folder, outside the repo and outside Google Drive.
+- **Why:** These are the smallest choices that meet ADR-002 without a new dependency.
+- **Consequences:** Renaming a `trip.json` field later means migrating every existing trip file on both machines. A change made on the other PC within the same clock tick as a local save would not be detected. A new receipt takes 2 to 4 seconds to appear after its file stops changing.

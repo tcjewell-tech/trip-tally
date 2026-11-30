@@ -1,33 +1,298 @@
-/* Hello World layout. Tokens only: see src/theme/tokens.css. */
+/* App layout and shared pieces. Tokens only: see src/theme/tokens.css. */
 
-.workshop {
-  box-sizing: border-box;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: var(--space-xl);
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd,
+fieldset {
+  margin: 0;
 }
 
-.workshop-card {
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.row-end {
+  justify-content: flex-end;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-text-secondary);
+}
+
+.card {
   display: grid;
   gap: var(--space-md);
-  padding: var(--space-xl);
+  padding: var(--space-lg);
   background: var(--color-surface);
   border: var(--hairline) solid var(--color-border);
   border-radius: var(--radius);
 }
 
-.workshop-card > * {
-  margin: 0;
+/* Banners: errors, warnings, and notices. Each one carries words, not color alone. */
+
+.banner {
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius);
 }
 
-.workshop-card .text-section-heading {
-  padding-top: var(--space-md);
-  border-top: var(--hairline) solid var(--color-border-subtle);
+.banner-warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.banner-danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.banner-info {
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
+/* Badges. Status badges are pills (DESIGN.md section 7); the ruleset badge is not a status. */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  font: var(--type-caption);
+  font-feature-settings: var(--font-features);
+  white-space: nowrap;
+}
+
+.badge-pending {
+  background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
 }
 
-.workshop-row {
+.badge-parsing {
+  background: var(--color-accent-subtle);
+  color: var(--badge-parsing-text);
+}
+
+.badge-needs-review {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.badge-verified {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.badge-ruleset {
+  border-radius: var(--radius);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
+/* Forms */
+
+.form {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+  align-items: start;
+}
+
+.field {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-sm);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border: var(--hairline) solid var(--color-border);
+  border-radius: var(--radius);
+  font: var(--type-body);
+  font-feature-settings: var(--font-features);
+}
+
+.input:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.field-error {
+  color: var(--color-danger);
+  font: var(--type-caption);
+  font-feature-settings: var(--font-features);
+}
+
+.modal {
+  box-sizing: border-box;
+  width: 50%;
+  padding: var(--space-xl);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border: var(--hairline) solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+/* Rows in the trips list and the receipt queue */
+
+.list-row {
   display: flex;
-  gap: var(--space-sm);
+  align-items: center;
+  gap: var(--space-md);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-sm) var(--space-md);
+  background: transparent;
+  border: 0;
+  border-bottom: var(--hairline) solid var(--color-border-subtle);
+  color: inherit;
+  font: var(--type-body);
+  font-feature-settings: var(--font-features);
+  text-align: left;
+  cursor: pointer;
+}
+
+.list-row:hover {
+  background: var(--color-surface-subtle);
+}
+
+.list-row[aria-current="true"] {
+  background: var(--color-accent-subtle);
+}
+
+.list-row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-offset));
+}
+
+/* Trips Home */
+
+.home {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
+  padding: var(--space-xl);
+}
+
+/* Trip Dashboard: top bar, then the receipt queue beside the workspace, each scrolling on its own. */
+
+.dashboard {
+  box-sizing: border-box;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard > .banner {
+  margin: var(--space-md) var(--space-xl) 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-xl);
+  background: var(--color-surface);
+  border-bottom: var(--hairline) solid var(--color-border);
+}
+
+.sync-status {
+  margin-left: auto;
+  color: var(--color-success);
+  font: var(--type-caption);
+  font-feature-settings: var(--font-features);
+}
+
+.sync-conflict {
+  color: var(--color-warning);
+}
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-height: 0;
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border-right: var(--hairline) solid var(--color-border);
+}
+
+.rail-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--space-md);
+}
+
+.dropzone {
+  padding: var(--space-xl) var(--space-lg);
+  border: var(--hairline) dashed var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.dropzone-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
+.workspace {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-xl);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-sm) var(--space-lg);
+  align-items: center;
 }
