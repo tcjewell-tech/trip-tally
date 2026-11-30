@@ -74,18 +74,36 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
             folder. Put that folder in Google Drive so your laptop and desktop
             see the same trips.
           </p>
-          <label className="field">
-            <span className="text-caption">Trips folder path</span>
-            <input
-              className="input text-figure"
-              value={rootInput}
-              aria-describedby="root-hint"
-              onChange={(e) => setRootInput(e.target.value)}
-            />
+          <div className="field">
+            <label className="text-caption" htmlFor="root-path">
+              Trips folder path
+            </label>
+            <div className="row">
+              <input
+                id="root-path"
+                className="input text-figure grow"
+                value={rootInput}
+                aria-describedby="root-hint"
+                onChange={(e) => setRootInput(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  // Rust opens the system folder picker; null means it was cancelled.
+                  invoke<string | null>("pick_folder")
+                    .then((path) => path && setRootInput(path))
+                    .catch(fail)
+                }
+              >
+                Browse…
+              </button>
+            </div>
             <span id="root-hint" className="text-caption">
-              Paste the full path, for example G:\My Drive\Trips
+              Pick the folder with Browse, or paste its full path, for example
+              G:\My Drive\Trips
             </span>
-          </label>
+          </div>
           <div className="row">
             <button type="submit" className="btn btn-primary">
               Use this folder

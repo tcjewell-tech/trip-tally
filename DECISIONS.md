@@ -65,3 +65,10 @@ ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" a
   - The trips folder path is a per-machine setting stored in the operating system's app-config folder, outside the repo and outside Google Drive.
 - **Why:** These are the smallest choices that meet ADR-002 without a new dependency.
 - **Consequences:** Renaming a `trip.json` field later means migrating every existing trip file on both machines. A change made on the other PC within the same clock tick as a local save would not be detected. A new receipt takes 2 to 4 seconds to appear after its file stops changing.
+
+## ADR-009: `tauri-plugin-dialog` for the trips folder picker
+
+- **Status:** Accepted (owner approved the dependency, 2026-11-29)
+- **Decision:** The "Browse…" button uses the official Tauri dialog plugin, added as `tauri-plugin-dialog = { version = "2", default-features = false }`. Rust opens the picker (the `pick_folder` command); the frontend never calls the plugin itself, so no npm package and no capability permission were added.
+- **Why:** Pasting a folder path is easy to get wrong. The default features are off because the plugin's default `gtk3` feature (its Linux dialog backend) needs an older GTK binding than Tauri 2.13 uses, and with it on Cargo downgraded `tauri` from 2.13.0 to 2.12.7 along with about 80 other packages.
+- **Consequences:** `Cargo.lock` gains three packages: `tauri-plugin-dialog` 2.8.4 and `tauri-plugin-fs` 2.7.1 (Apache-2.0 OR MIT) and `rfd` 0.17.2 (MIT). None talks to a network service. There is no folder picker on Linux and the app may not compile there; it ships on Windows only (ADR-001). Turn the feature back on once the plugin and Tauri agree on a GTK binding, if Linux ever matters.

@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use trip::{NewTrip, TripError, TripSummary, TripWorkspace, invalid};
 
 /// How often the folder watcher looks at the open trip's `raw/` folder.
@@ -111,6 +112,19 @@ fn no_open_trip() -> TripError {
 #[tauri::command]
 fn get_trips_root(app: AppHandle) -> Result<RootStatus, TripError> {
     Ok(root_status(trips_root(&app)?))
+}
+
+/// Opens the system folder picker over the app window. `None` if it is cancelled.
+// async so it runs off the main thread, where a blocking dialog would freeze the window.
+#[tauri::command]
+async fn pick_folder(window: WebviewWindow) -> Option<String> {
+    let folder = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose your trips folder")
+        .blocking_pick_folder()?;
+    Some(folder.into_path().ok()?.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -268,9 +282,11 @@ fn watch(app: AppHandle, session: u64) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_trips_root,
+            pick_folder,
             set_trips_root,
             list_trips,
             create_trip,
