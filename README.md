@@ -2,7 +2,7 @@
 
 A personal desktop app for reconciling travel receipts against JTR/FTR rules before filing a DTS voucher. Built with Tauri v2 (React + TypeScript + Rust).
 
-**Status:** workshop scaffold only. The app opens a "TripTally — Workshop Ready" screen; no features are built yet.
+**Status:** early build. You can pick a trips folder, create and open trips, and add receipt files by dropping them on the window or by putting them in the trip's `raw/` folder. Reading receipts, the JTR/FTR checks, and the export are not built yet.
 
 ## Run it
 

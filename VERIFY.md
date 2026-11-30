@@ -33,6 +33,18 @@ Environment for rows 1 to 16: Windows 10, Node 26.13.0, npm 11.20.0, rustc and c
 | 18 | `npm run tauri dev` on Windows 10, 2026-11-29 (owner's screenshot of the running window) | [verified] The window rendered the "TripTally — Workshop Ready" card in dark mode and its bottom line read "Rust backend ready", so the round trip from the window to the Rust `backend_status` command works. The screenshot did not include the title bar, so the window title "TripTally" was not confirmed. |
 | 19 | Contrast after the 2026-11-29 color changes (`DESIGN.md` section 7, "Contrast changes") | [verified] Recomputed with the WCAG formula. The six pairs that failed in row 14 now measure 7.29, 6.84, 7.60, 5.67, 5.21 and 6.04. The new status colors also pass on `surface`, `background` and `surfaceSubtle`. Not looked at on screen in the real window. |
 
+Rows 20 to 25: P0 #1 (trip workspace and receipt ingestion), branch `feat/workspace-ingestion`, 2026-11-29, same machine and tool versions as rows 1 to 16, against the uncommitted working tree.
+
+| # | Check | Result |
+|---|---|---|
+| 20 | `npm run lint` | [verified] exit 0. |
+| 21 | `npm test` | [verified] exit 0. 5 test files, 21 tests, all passed. They cover the Trips Home empty state, saving a trips folder, the missing-folder banner, New Trip form validation and the payload it sends (caps in cents), Receipt Queue grouping and badges, a watcher update, a simulated file drop, and the Sync Conflict banner with both of its buttons. |
+| 22 | `npm run build` | [verified] exit 0. 30 modules; one CSS file (8.37 kB), one JS file (249.97 kB). |
+| 23 | `cargo fmt --check` and `cargo clippy -- -D warnings` in `src-tauri/` | [verified] both exit 0. |
+| 24 | `cargo test` in `src-tauri/` | [verified] exit 0. 8 passed: trip creation, bad input refused, `trip.json` round trip, name collisions suffixed `_2` and `_3` without overwriting, unsupported files ignored, `SyncConflict` on an outside change plus the backup save, the watcher's two-look rule, trip listing. The Phase 4 `backend_status` command and its test were removed with the Hello World screen. |
+| 25 | Screens in a Chromium browser pane with a stand-in backend, dark and light | [verified] Trips Home, the New Trip form (opens as a true modal, shows its six errors, closes on Escape), the Trip Dashboard with all four status badges, and the conflict banner rendered from tokens with no console errors. Not compared side by side with the Stitch screens. |
+| 26 | The real window, end to end: `npm run tauri dev` on Windows 10, driven by a script over WebView2 remote debugging, with the trips folder on a local NTFS disk | [verified] All 9 steps passed. A fresh install showed the onboarding card. A missing folder was refused and a real one saved. The New Trip form created the trip folder, `raw/`, and `trip.json`. The trip opened as "In sync". A file written into `raw/` appeared in the queue as Pending by itself after 3.6 seconds, and a `.txt` beside it was ignored. `ingest_receipt_files` stored a same-named file as `_2` and left the first untouched. Rewriting `trip.json` from outside raised the conflict banner, `save_trip` was refused without overwriting, "Reload Latest" cleared it, and "Keep Mine & Save Backup" kept the other version as a `trip.backup` file. "← All Trips" went back and the watcher stopped. The test settings file and folders were deleted afterwards. |
+
 ## Asserted
 
 - [asserted] **The API key cannot reach the frontend.** Vite only exposes variables that start with `VITE_`, and no code reads `ANTHROPIC_API_KEY` yet. There is nothing to test until the Claude client exists.
@@ -47,12 +59,21 @@ Environment for rows 1 to 16: Windows 10, Node 26.13.0, npm 11.20.0, rustc and c
 - The window's 1280 by 800 minimum size, the light theme inside WebView2 (dark was seen in row 18), and switching the OS theme while the app runs.
 - Keyboard focus rings, screen readers, and high-DPI displays.
 - The bundler on a large repo, and how many real secrets its pattern scan would miss. It knows common key formats, email addresses, and home-folder paths. It cannot recognise a bare name or a machine name.
-- Every P0 feature, because none exists: folder watcher, Claude API client, JTR/FTR engine, `.xlsx` export, receipt bundler, Google Drive sync.
+- A real Google Drive folder. Row 26 used a local disk. Unknown: how long Drive takes to deliver a receipt or a changed `trip.json` (sync latency), whether Drive's virtual drive reports modified times finely enough for the conflict check, how Drive treats the save (a temp file renamed over `trip.json`), and two PCs changing the same trip close together.
+- Dragging real files from File Explorer onto the window. The drop handler was tested with a simulated event (row 21) and the Rust command it calls was run for real (row 26), but nobody has dropped a file.
+- HEIC files from a phone, very large files, and a trip with hundreds of receipts.
+- The four P0 features that do not exist yet: Claude API client, JTR/FTR engine, `.xlsx` export, receipt bundler.
 
 ## Known gaps
 
 - `src-tauri/tauri.conf.json` still has the starter template's `"csp": null` (no Content Security Policy). Set one before the window renders receipt content or anything from the network.
 - The starter template's opener plugin (`tauri-plugin-opener`, `opener:default` permission) is installed and unused.
 - `npm run lint` is a type-check only (DECISIONS.md, ADR-005).
-- One design question is open: the light-mode primary button color (`DESIGN.md` section 7).
+- Two design questions are open: the light-mode primary button color and the dark-mode Parsing badge text (`DESIGN.md` section 7).
+- The trips folder is chosen by pasting its path. A "Browse" button needs a native folder picker (`tauri-plugin-dialog`), which is a new dependency and waits for the owner's approval.
+- The folder watcher polls every 2 seconds instead of using the `notify` crate named in the feature brief (DECISIONS.md, ADR-008).
+- The conflict check compares modified times only. An outside change in the same clock tick as a local save, or on a disk that keeps 2-second times, would be missed.
+- A trip whose `trip.json` cannot be read is left out of the trips list without a message.
+- A file drop anywhere on the window is ingested, not only on the dropzone.
+- The New Trip form's backdrop is the browser default; `DESIGN.md` has no overlay token.
 - No test recomputes contrast; a later color change could drop below 4.5:1 without failing the build.

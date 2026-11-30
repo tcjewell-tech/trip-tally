@@ -1,0 +1,183 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { NewTripModal } from "./NewTripModal";
+import {
+  errorMessage,
+  type LoadedTrip,
+  type RootStatus,
+  type TripSummary,
+} from "./types";
+
+export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
+  const [root, setRoot] = useState<RootStatus | null>(null);
+  const [trips, setTrips] = useState<TripSummary[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [rootInput, setRootInput] = useState("");
+  const [editingRoot, setEditingRoot] = useState(false);
+  const [showNewTrip, setShowNewTrip] = useState(false);
+
+  const fail = useCallback((e: unknown) => setError(errorMessage(e)), []);
+
+  const applyRoot = useCallback(
+    (status: RootStatus) => {
+      setRoot(status);
+      setError(null);
+      if (status.exists)
+        invoke<TripSummary[]>("list_trips").then(setTrips).catch(fail);
+      else setTrips([]);
+    },
+    [fail],
+  );
+
+  useEffect(() => {
+    invoke<RootStatus>("get_trips_root").then(applyRoot).catch(fail);
+  }, [applyRoot, fail]);
+
+  function saveRoot(event: FormEvent) {
+    event.preventDefault();
+    invoke<RootStatus>("set_trips_root", { path: rootInput })
+      .then((status) => {
+        setEditingRoot(false);
+        applyRoot(status);
+      })
+      .catch(fail);
+  }
+
+  const choosingRoot = root !== null && (!root.path || editingRoot);
+
+  return (
+    <main className="home">
+      <header className="row">
+        <h1 className="text-page-title grow">TripTally</h1>
+        {root?.exists && !choosingRoot && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowNewTrip(true)}
+          >
+            + New Trip
+          </button>
+        )}
+      </header>
+
+      {error && (
+        <p role="alert" className="banner banner-danger">
+          {error}
+        </p>
+      )}
+
+      {choosingRoot && (
+        <form className="card" onSubmit={saveRoot}>
+          <h2 className="text-page-title">Choose your trips folder</h2>
+          <p>
+            TripTally keeps each trip in its own folder inside one trips
+            folder. Put that folder in Google Drive so your laptop and desktop
+            see the same trips.
+          </p>
+          <label className="field">
+            <span className="text-caption">Trips folder path</span>
+            <input
+              className="input text-figure"
+              value={rootInput}
+              aria-describedby="root-hint"
+              onChange={(e) => setRootInput(e.target.value)}
+            />
+            <span id="root-hint" className="text-caption">
+              Paste the full path, for example G:\My Drive\Trips
+            </span>
+          </label>
+          <div className="row">
+            <button type="submit" className="btn btn-primary">
+              Use this folder
+            </button>
+            {editingRoot && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setEditingRoot(false)}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {root?.path && !choosingRoot && (
+        <>
+          <section className="card">
+            <h2 className="text-section-heading muted">
+              Google Drive trips folder
+            </h2>
+            <div className="row">
+              <p className="text-figure grow">{root.path}</p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setRootInput(root.path ?? "");
+                  setEditingRoot(true);
+                }}
+              >
+                Change
+              </button>
+            </div>
+          </section>
+
+          {!root.exists && (
+            <p role="alert" className="banner banner-warning">
+              <span aria-hidden="true">⚠ </span>
+              Trips folder not found. Check that Google Drive is running, or
+              choose a different folder.
+            </p>
+          )}
+
+          <section className="card">
+            <h2 className="text-section-heading muted">Trips</h2>
+            {trips.length === 0 ? (
+              <p>No trips yet.</p>
+            ) : (
+              <ul>
+                {trips.map((trip) => (
+                  <li key={trip.trip_path}>
+                    <button
+                      type="button"
+                      className="list-row"
+                      onClick={() =>
+                        invoke<LoadedTrip>("open_trip", {
+                          tripPath: trip.trip_path,
+                        })
+                          .then(onOpen)
+                          .catch(fail)
+                      }
+                    >
+                      <span className="grow">{trip.name}</span>
+                      <span className="text-figure">
+                        {trip.start_date} to {trip.end_date}
+                      </span>
+                      <span className="badge badge-ruleset">{trip.ruleset}</span>
+                      <span className="text-caption">
+                        {trip.receipt_count}{" "}
+                        {trip.receipt_count === 1 ? "receipt" : "receipts"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+
+      {showNewTrip && root && (
+        <NewTripModal
+          onClose={() => setShowNewTrip(false)}
+          onCreated={() => {
+            setShowNewTrip(false);
+            applyRoot(root);
+          }}
+        />
+      )}
+    </main>
+  );
+}

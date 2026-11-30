@@ -2,7 +2,7 @@
 
 Personal desktop app (Tier 1) that reconciles travel receipts against JTR/FTR rules for DTS vouchers.
 
-Status: Phase 4 scaffold complete; Phase 5 not started. The app shows a tokenized Hello World screen. No P0 feature exists yet (no folder watcher, Claude API client, JTR/FTR engine, `.xlsx` export, or receipt bundler).
+Status: Phase 5. P0 #1 is built: trip workspaces (`trip.json` in a trips folder), receipt ingestion by drag-and-drop and by a folder watcher, and the sync conflict check (DECISIONS.md, ADR-008). Not built yet: Claude API client, JTR/FTR engine, `.xlsx` export, receipt bundler.
 
 ## Stack (locked)
 
