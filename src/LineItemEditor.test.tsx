@@ -1,0 +1,198 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { LineItemEditor } from "./LineItemEditor";
+import { centsToDollars, dollarsToCents } from "./money";
+import { backend, makeReceipt } from "./test-setup";
+import type { LineItem, ReceiptItem } from "./types";
+
+const lineItem = (id: string, extra: Partial<LineItem> = {}): LineItem => ({
+  id,
+  date: "2026-01-12",
+  category: "Lodging",
+  description: "Room",
+  base_cents: 12900,
+  tax_cents: 0,
+  total_cents: 12900,
+  payment_method: "GTCC",
+  notes: null,
+  ...extra,
+});
+
+const folio = makeReceipt("folio.pdf", "NeedsReview", {
+  merchant: "Test Inn",
+  receipt_date: "2026-01-14",
+  overall_confidence: "Medium",
+  card_last4: "1234",
+  default_payment_method: "GTCC",
+  line_items: [
+    lineItem("a"),
+    lineItem("b", { category: "LodgingTax", description: "Occupancy tax", base_cents: 1677 }),
+    lineItem("c", { category: "LDW_CDW", description: "Waiver", notes: "Second digit unclear." }),
+  ],
+});
+
+const tripPath = "X:\\Trips\\Winter Course";
+
+function renderEditor(receipt: ReceiptItem) {
+  const handlers = { onSaved: vi.fn(), onParse: vi.fn(), onError: vi.fn() };
+  backend({ save_receipt_edits: "saved-trip" });
+  render(
+    <LineItemEditor
+      tripPath={tripPath}
+      receipt={receipt}
+      tripDefault="Personal"
+      parsing={false}
+      {...handlers}
+    />,
+  );
+  return handlers;
+}
+
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+/** The receipt the editor last sent to Rust. */
+const savedReceipt = () =>
+  (vi.mocked(invoke).mock.lastCall![1] as { updatedReceipt: ReceiptItem }).updatedReceipt;
+
+test("dollar amounts convert to whole cents and back without rounding", () => {
+  expect(dollarsToCents("129.50")).toBe(12950);
+  expect(dollarsToCents("12.5")).toBe(1250);
+  expect(dollarsToCents(" $1,234.56 ")).toBe(123456);
+  expect(dollarsToCents("0.07")).toBe(7);
+  expect(dollarsToCents(".5")).toBe(50);
+  expect(dollarsToCents("-20")).toBe(-2000);
+  // 1.15 * 100 is 114.99999999999999 as a fraction; the digits say 115.
+  expect(dollarsToCents("1.15")).toBe(115);
+  for (const bad of ["", "-", "abc", "1.234", "1.2.3", "12e3"]) {
+    expect(dollarsToCents(bad), bad).toBeNull();
+  }
+  expect(centsToDollars(12950)).toBe("129.50");
+  expect(centsToDollars(7)).toBe("0.07");
+  expect(centsToDollars(-2005)).toBe("-20.05");
+});
+
+test("the editor shows the receipt header and each line with its computed total", () => {
+  renderEditor(folio);
+
+  expect(screen.getByLabelText("Merchant")).toHaveValue("Test Inn");
+  expect(screen.getByLabelText("Receipt Date")).toHaveValue("2026-01-14");
+  expect(screen.getByLabelText("Default Payment Method")).toHaveValue("GTCC");
+  expect(screen.getByLabelText("Line 2 DTS category")).toHaveValue("LodgingTax");
+  expect(screen.getByLabelText("Line 2 base")).toHaveValue("16.77");
+  expect(screen.getByLabelText("Line 2 total")).toHaveTextContent("16.77");
+  expect(screen.getByRole("option", { name: "LDW/CDW", selected: true })).toBeInTheDocument();
+  expect(screen.getByText(/Line 3: Second digit unclear\./)).toBeInTheDocument();
+  expect(screen.getByText(/Claude's confidence: Medium · card ending 1234/)).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "DTS Category" })).toBeInTheDocument();
+});
+
+test("adding, editing and deleting line items saves whole cents as a draft", async () => {
+  const { onSaved } = renderEditor(folio);
+
+  click("Delete line 2");
+  type("Line 1 base", "135.5");
+  type("Line 1 tax", "17.61");
+  expect(screen.getByLabelText("Line 1 total")).toHaveTextContent("153.11");
+  click("+ Add Line Item");
+  type("Line 3 DTS category", "Parking");
+  type("Line 3 description", " Garage ");
+  type("Line 3 base", "24");
+  type("Line 3 card", "Personal");
+  type("Merchant", "Test Inn Downtown");
+  click("Save Draft");
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith("saved-trip"));
+  expect(invoke).toHaveBeenCalledWith("save_receipt_edits", {
+    tripPath,
+    receiptId: folio.id,
+    updatedReceipt: expect.anything(),
+  });
+  const saved = savedReceipt();
+  expect(saved.status).toBe("NeedsReview");
+  expect(saved.merchant).toBe("Test Inn Downtown");
+  expect(saved.relative_path).toBe("raw/folio.pdf");
+  expect(saved.line_items.map((l) => l.description)).toEqual(["Room", "Waiver", "Garage"]);
+  expect(saved.line_items[0]).toMatchObject({ base_cents: 13550, tax_cents: 1761, total_cents: 15311 });
+  // The new line starts from the receipt's date and default card; a blank tax is zero.
+  expect(saved.line_items[2]).toMatchObject({
+    date: "2026-01-14",
+    category: "Parking",
+    base_cents: 2400,
+    tax_cents: 0,
+    total_cents: 2400,
+    payment_method: "Personal",
+  });
+  expect(saved.line_items[2].id).not.toBe("");
+});
+
+test("Mark Verified saves the receipt as Verified", async () => {
+  const { onSaved } = renderEditor(folio);
+
+  click("Mark Verified");
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(savedReceipt().status).toBe("Verified");
+  expect(savedReceipt().line_items).toHaveLength(3);
+});
+
+test("an amount that is not a number blocks the save and is pointed out", () => {
+  renderEditor(folio);
+  type("Line 1 base", "12 dollars");
+
+  click("Mark Verified");
+
+  expect(screen.getByRole("alert")).toHaveTextContent("Fix the highlighted amounts first");
+  expect(screen.getByLabelText("Line 1 base")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText("Line 1 total")).toHaveTextContent("—");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+test("a failed parse shows why, offers Retry Parse, and still allows manual entry", async () => {
+  const failed = makeReceipt("blurry.jpg", "NeedsReview", {
+    extraction_error: "No Anthropic API key was found.",
+  });
+  const { onParse, onSaved } = renderEditor(failed);
+
+  const banner = screen.getByRole("alert");
+  expect(banner).toHaveTextContent("No Anthropic API key was found.");
+  expect(banner).toHaveTextContent("You can still enter the line items by hand.");
+  expect(screen.getByText("No line items yet.")).toBeInTheDocument();
+  click("Retry Parse");
+  expect(onParse).toHaveBeenCalledTimes(1);
+
+  click("+ Add Line Item");
+  type("Line 1 date", "2026-01-13");
+  type("Line 1 DTS category", "Meal");
+  type("Line 1 description", "Dinner");
+  type("Line 1 base", "21.65");
+  click("Mark Verified");
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(savedReceipt().line_items).toEqual([
+    expect.objectContaining({
+      date: "2026-01-13",
+      category: "Meal",
+      description: "Dinner",
+      base_cents: 2165,
+      total_cents: 2165,
+      // No card on the receipt, so the trip's default applies.
+      payment_method: "Personal",
+    }),
+  ]);
+});
+
+test("Re-Parse asks before replacing saved line items", () => {
+  const { onParse } = renderEditor(folio);
+
+  click("Re-Parse");
+
+  expect(onParse).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("replaces the 3 saved line items");
+  click("Keep");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  click("Re-Parse");
+  click("Replace");
+  expect(onParse).toHaveBeenCalledTimes(1);
+});

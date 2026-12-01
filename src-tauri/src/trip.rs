@@ -11,7 +11,7 @@ use std::time::UNIX_EPOCH;
 
 pub const TRIP_FILE: &str = "trip.json";
 pub const RAW_DIR: &str = "raw";
-const RECEIPT_EXTENSIONS: [&str; 5] = ["pdf", "jpg", "jpeg", "png", "heic"];
+const RECEIPT_EXTENSIONS: [&str; 6] = ["pdf", "jpg", "jpeg", "png", "webp", "heic"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
@@ -22,19 +22,88 @@ pub enum Ruleset {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PaymentMethod {
+    // Written as "GTCC"; trips saved before receipt parsing existed say "Gtcc".
+    #[serde(rename = "GTCC", alias = "Gtcc")]
     Gtcc,
     Personal,
 }
 
+/// What a receipt itself shows about how it was paid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DetectedPaymentMethod {
+    #[serde(rename = "GTCC")]
+    Gtcc,
+    Personal,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReceiptType {
+    Lodging,
+    RentalCar,
+    Airfare,
+    Parking,
+    Tolls,
+    Fuel,
+    Meal,
+    Transit,
+    Baggage,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineCategory {
+    Lodging,
+    LodgingTax,
+    RentalCar,
+    RentalCarTax,
+    Airfare,
+    Parking,
+    Tolls,
+    Fuel,
+    Baggage,
+    Transit,
+    Meal,
+    Alcohol,
+    RoomService,
+    Valet,
+    #[serde(rename = "LDW_CDW")]
+    LdwCdw,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReceiptStatus {
+    #[default]
     Pending,
     Parsing,
     NeedsReview,
     Verified,
 }
 
+/// One charge on a receipt. Money is whole cents; `total_cents` is always base plus tax.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineItem {
+    pub id: String,
+    /// `YYYY-MM-DD`, or empty when the receipt shows no date.
+    pub date: String,
+    pub category: LineCategory,
+    pub description: String,
+    pub base_cents: i64,
+    pub tax_cents: i64,
+    pub total_cents: i64,
+    pub payment_method: PaymentMethod,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReceiptItem {
     pub id: String,
     pub original_filename: String,
@@ -42,6 +111,28 @@ pub struct ReceiptItem {
     pub relative_path: String,
     pub status: ReceiptStatus,
     pub ingested_at_ms: u64,
+    // Everything below is filled by parsing or by hand; a trip.json from before
+    // receipt parsing has none of it, so each field must be allowed to be missing.
+    #[serde(default)]
+    pub merchant: Option<String>,
+    #[serde(default)]
+    pub receipt_date: Option<String>,
+    #[serde(default)]
+    pub receipt_type: Option<ReceiptType>,
+    #[serde(default)]
+    pub detected_payment_method: Option<DetectedPaymentMethod>,
+    #[serde(default)]
+    pub card_last4: Option<String>,
+    #[serde(default)]
+    pub overall_confidence: Option<Confidence>,
+    /// Payment method new line items start with. `None` means the trip's default.
+    #[serde(default)]
+    pub default_payment_method: Option<PaymentMethod>,
+    #[serde(default)]
+    pub line_items: Vec<LineItem>,
+    /// Why the last parse failed, in words for the owner. Cleared by the next parse.
+    #[serde(default)]
+    pub extraction_error: Option<String>,
 }
 
 /// The contents of `trip.json`. Money is whole cents so it never passes through a float.
@@ -97,6 +188,10 @@ pub enum TripError {
         expected_ms: u64,
         found_ms: u64,
     },
+    /// Parsing was asked for but there is no Anthropic API key to call with.
+    MissingApiKey {
+        message: String,
+    },
 }
 
 impl From<io::Error> for TripError {
@@ -133,7 +228,7 @@ fn is_receipt_file(name: &str) -> bool {
         .is_some_and(|ext| RECEIPT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-fn is_iso_date(text: &str) -> bool {
+pub fn is_iso_date(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() == 10
         && bytes.iter().enumerate().all(|(i, b)| {
@@ -354,6 +449,7 @@ fn register_receipts(trip: &mut TripWorkspace, files: &[RawFile], now_ms: u64) -
             relative_path,
             status: ReceiptStatus::Pending,
             ingested_at_ms: now_ms,
+            ..ReceiptItem::default()
         });
         added += 1;
     }
@@ -376,6 +472,87 @@ pub fn ingest_receipt_files(
         *last_modified_ms = save_trip(trip_path, &trip, *last_modified_ms)?;
     }
     Ok((trip, ignored))
+}
+
+/// Base plus tax in whole cents. `None` only if the sum does not fit.
+pub fn line_total(base_cents: i64, tax_cents: i64) -> Option<i64> {
+    base_cents.checked_add(tax_cents)
+}
+
+/// The file behind a receipt's `relative_path`. Refuses anything that is not a
+/// plain file directly inside `<trip>/raw/`, so the frontend cannot read or
+/// send any other file on the disk.
+pub fn receipt_file(trip_path: &Path, relative_path: &str) -> Result<PathBuf, TripError> {
+    let outside = || invalid("That file is not in this trip's raw folder.");
+    let name = relative_path.strip_prefix("raw/").ok_or_else(outside)?;
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
+        return Err(outside());
+    }
+    let raw = trip_path.join(RAW_DIR);
+    let file = raw.join(name);
+    // Canonical paths also catch a link inside raw/ that points somewhere else.
+    let canonical = fs::canonicalize(&file)
+        .map_err(|_| invalid("That receipt file is missing from the raw folder."))?;
+    if canonical.parent() != Some(fs::canonicalize(&raw)?.as_path()) || !canonical.is_file() {
+        return Err(outside());
+    }
+    Ok(file)
+}
+
+/// Loads the trip, changes one receipt, and saves with the sync conflict check.
+/// `change` also gets the trip's default payment method.
+pub fn update_receipt(
+    trip_path: &Path,
+    last_modified_ms: &mut u64,
+    receipt_id: &str,
+    change: impl FnOnce(&mut ReceiptItem, PaymentMethod) -> Result<(), TripError>,
+) -> Result<TripWorkspace, TripError> {
+    check_unchanged(trip_path, *last_modified_ms)?;
+    let (mut trip, _) = load_trip(trip_path)?;
+    let trip_default = trip.default_payment_method;
+    let receipt = trip
+        .receipts
+        .iter_mut()
+        .find(|r| r.id == receipt_id)
+        .ok_or_else(|| invalid("That receipt is not in this trip."))?;
+    change(receipt, trip_default)?;
+    *last_modified_ms = save_trip(trip_path, &trip, *last_modified_ms)?;
+    Ok(trip)
+}
+
+/// The owner's edits from the line-item editor. Only the editable fields are
+/// taken from the frontend; the receipt's id and file path are not.
+pub fn apply_edits(receipt: &mut ReceiptItem, edited: ReceiptItem) -> Result<(), TripError> {
+    if !matches!(
+        edited.status,
+        ReceiptStatus::NeedsReview | ReceiptStatus::Verified
+    ) {
+        return Err(invalid(
+            "An edited receipt is saved as Needs Review or Verified.",
+        ));
+    }
+    let mut dates = edited
+        .receipt_date
+        .iter()
+        .chain(edited.line_items.iter().map(|line| &line.date));
+    if dates.any(|date| !date.is_empty() && !is_iso_date(date)) {
+        return Err(invalid("Dates must look like 2026-01-31."));
+    }
+    let mut line_items = edited.line_items;
+    for line in &mut line_items {
+        // Rust owns the sum; whatever total the frontend showed is not trusted.
+        line.total_cents = line_total(line.base_cents, line.tax_cents)
+            .ok_or_else(|| invalid("A line item amount is too large."))?;
+    }
+    receipt.merchant = edited
+        .merchant
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    receipt.receipt_date = edited.receipt_date.filter(|date| !date.is_empty());
+    receipt.default_payment_method = edited.default_payment_method;
+    receipt.line_items = line_items;
+    receipt.status = edited.status;
+    Ok(())
 }
 
 /// What the folder watcher saw on its previous poll: file name to (size, modified ms).
@@ -536,6 +713,7 @@ mod tests {
             relative_path: "raw/taxi.pdf".to_string(),
             status: ReceiptStatus::NeedsReview,
             ingested_at_ms: 42,
+            ..ReceiptItem::default()
         });
 
         save_trip(&trip_path, &trip, loaded_ms).unwrap();
@@ -716,5 +894,128 @@ mod tests {
             .collect();
 
         assert_eq!(names, ["Later", "Earlier"]);
+    }
+
+    #[test]
+    fn receipt_file_refuses_anything_outside_raw() {
+        let root = TempDir::new("traversal");
+        let trip_path = create_trip(&root.0, new_trip("Paths"), 1).unwrap();
+        let raw = trip_path.join(RAW_DIR);
+        fs::write(raw.join("taxi.pdf"), "pdf").unwrap();
+        fs::create_dir(raw.join("sub")).unwrap();
+        fs::write(root.0.join("secret.txt"), "secret").unwrap();
+
+        assert_eq!(
+            receipt_file(&trip_path, "raw/taxi.pdf").unwrap(),
+            raw.join("taxi.pdf")
+        );
+        for attack in [
+            "trip.json",
+            "raw/../trip.json",
+            "raw/..",
+            "raw/sub/../taxi.pdf",
+            "../secret.txt",
+            "raw/../../secret.txt",
+            "raw\\..\\trip.json",
+            "raw/C:\\Windows\\win.ini",
+            "C:\\Windows\\win.ini",
+            "/etc/passwd",
+            "raw/",
+            "raw/sub",
+            "raw/missing.pdf",
+        ] {
+            assert!(
+                matches!(
+                    receipt_file(&trip_path, attack),
+                    Err(TripError::Invalid { .. })
+                ),
+                "{attack} was not refused"
+            );
+        }
+    }
+
+    #[test]
+    fn edits_are_saved_with_rust_totals_and_only_as_review_or_verified() {
+        let root = TempDir::new("edits");
+        let trip_path = create_trip(&root.0, new_trip("Edits"), 1).unwrap();
+        let (_, mut ms) = load_trip(&trip_path).unwrap();
+        fs::write(root.0.join("taxi.pdf"), "pdf").unwrap();
+        let source = [root.0.join("taxi.pdf")];
+        let (trip, _) = ingest_receipt_files(&trip_path, &source, &mut ms, 7).unwrap();
+        let id = trip.receipts[0].id.clone();
+        let line = LineItem {
+            id: "a".to_string(),
+            date: "2026-01-12".to_string(),
+            category: LineCategory::Meal,
+            description: "Lunch".to_string(),
+            base_cents: 1_250,
+            tax_cents: 103,
+            total_cents: 999_999,
+            payment_method: PaymentMethod::Personal,
+            notes: None,
+        };
+        let edited = ReceiptItem {
+            id: "someone-else".to_string(),
+            relative_path: "raw/other.pdf".to_string(),
+            merchant: Some("  Cafe  ".to_string()),
+            receipt_date: Some(String::new()),
+            line_items: vec![line],
+            status: ReceiptStatus::Verified,
+            ..ReceiptItem::default()
+        };
+
+        let change = edited.clone();
+        let trip = update_receipt(&trip_path, &mut ms, &id, |r, _| apply_edits(r, change)).unwrap();
+
+        let saved = &trip.receipts[0];
+        assert_eq!(saved.id, id);
+        assert_eq!(saved.relative_path, "raw/taxi.pdf");
+        assert_eq!(saved.merchant.as_deref(), Some("Cafe"));
+        assert_eq!(saved.receipt_date, None);
+        assert_eq!(saved.line_items[0].total_cents, 1_353);
+        assert_eq!(saved.status, ReceiptStatus::Verified);
+        assert_eq!(load_trip(&trip_path).unwrap(), (trip, ms));
+
+        let refused = |change: ReceiptItem| {
+            let mut ms = ms;
+            let result = update_receipt(&trip_path, &mut ms, &id, |r, _| apply_edits(r, change));
+            matches!(result, Err(TripError::Invalid { .. }))
+        };
+        assert!(refused(ReceiptItem {
+            status: ReceiptStatus::Pending,
+            ..edited.clone()
+        }));
+        assert!(refused(ReceiptItem {
+            receipt_date: Some("Jan 12".to_string()),
+            ..edited.clone()
+        }));
+
+        touch_from_another_pc(&trip_path);
+        assert!(matches!(
+            update_receipt(&trip_path, &mut ms, &id, |r, _| apply_edits(r, edited)),
+            Err(TripError::SyncConflict { .. })
+        ));
+    }
+
+    #[test]
+    fn a_trip_json_from_before_receipt_parsing_still_loads() {
+        let root = TempDir::new("old");
+        let trip_path = create_trip(&root.0, new_trip("Old"), 1).unwrap();
+        let old = r#"{"id":"trip-1","name":"Old","start_date":"2026-01-12","end_date":"2026-01-16",
+            "location":"Test City","ruleset":"JTR","lodging_cap_cents":10000,"mie_cap_cents":5000,
+            "default_payment_method":"Gtcc","receipts":[{"id":"r-1-0","original_filename":"taxi.pdf",
+            "relative_path":"raw/taxi.pdf","status":"Pending","ingested_at_ms":42}]}"#;
+        fs::write(trip_path.join(TRIP_FILE), old).unwrap();
+
+        let (trip, ms) = load_trip(&trip_path).unwrap();
+
+        assert_eq!(trip.default_payment_method, PaymentMethod::Gtcc);
+        assert!(trip.receipts[0].line_items.is_empty());
+        save_trip(&trip_path, &trip, ms).unwrap();
+        let text = fs::read_to_string(trip_path.join(TRIP_FILE)).unwrap();
+        assert!(
+            text.contains(r#""default_payment_method": "GTCC""#),
+            "{text}"
+        );
     }
 }

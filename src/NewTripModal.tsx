@@ -44,7 +44,7 @@ export function NewTripModal({
   const dialog = useRef<HTMLDialogElement>(null);
   const [values, setValues] = useState(EMPTY);
   const [ruleset, setRuleset] = useState<Ruleset>("JTR");
-  const [payment, setPayment] = useState<PaymentMethod>("Gtcc");
+  const [payment, setPayment] = useState<PaymentMethod>("GTCC");
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -148,7 +148,7 @@ export function NewTripModal({
             value={payment}
             onChange={(e) => setPayment(e.target.value as PaymentMethod)}
           >
-            <option value="Gtcc">GTCC (Government Card)</option>
+            <option value="GTCC">GTCC (Government Card)</option>
             <option value="Personal">Personal Card / Cash</option>
           </select>
         </label>

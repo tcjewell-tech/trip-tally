@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { LineItemEditor } from "./LineItemEditor";
 import { ReceiptQueue } from "./ReceiptQueue";
-import { StatusBadge } from "./StatusBadge";
+import { ReceiptViewer } from "./ReceiptViewer";
 import {
   errorMessage,
   isSyncConflict,
-  storedFileName,
   type LoadedTrip,
   type SyncConflict,
 } from "./types";
@@ -25,6 +25,8 @@ export function TripDashboard({
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** Which receipt of a parse run is at Claude now; null when nothing is. */
+  const [parsing, setParsing] = useState<{ done: number; total: number } | null>(null);
   const { trip } = loaded;
   const selected = trip.receipts.find((r) => r.id === selectedId);
 
@@ -51,7 +53,7 @@ export function TripDashboard({
             setError(null);
             setNotice(
               result.ignored.length > 0
-                ? `Ignored ${result.ignored.join(", ")}: not a PDF, JPG, PNG or HEIC file.`
+                ? `Ignored ${result.ignored.join(", ")}: not a PDF, JPG, PNG, WEBP or HEIC file.`
                 : null,
             );
           })
@@ -62,6 +64,27 @@ export function TripDashboard({
       subscriptions.forEach((s) => void s.then((unlisten) => unlisten()));
     // fail only calls state setters, so the first render's copy stays valid.
   }, [initial.trip_path]);
+
+  /** Sends receipts to Claude one at a time, so a batch cannot trip the API's rate limit. */
+  async function parse(receiptIds: string[]) {
+    setError(null);
+    for (const [done, receiptId] of receiptIds.entries()) {
+      setParsing({ done, total: receiptIds.length });
+      try {
+        setLoaded(
+          await invoke<LoadedTrip>("extract_receipt", {
+            tripPath: initial.trip_path,
+            receiptId,
+          }),
+        );
+      } catch (e) {
+        // A missing API key or a sync conflict would fail every receipt: stop here.
+        fail(e);
+        break;
+      }
+    }
+    setParsing(null);
+  }
 
   function reloadLatest() {
     invoke<LoadedTrip>("reload_trip")
@@ -141,34 +164,33 @@ export function TripDashboard({
           receipts={trip.receipts}
           selectedId={selectedId}
           dragging={dragging}
+          parsing={parsing}
           onSelect={setSelectedId}
+          onParseAll={() =>
+            void parse(trip.receipts.filter((r) => r.status === "Pending").map((r) => r.id))
+          }
         />
-        <main className="workspace">
-          {selected ? (
-            <section className="card">
-              <h2 className="text-page-title">{storedFileName(selected)}</h2>
-              <dl className="details">
-                <dt className="text-caption">Status</dt>
-                <dd>
-                  <StatusBadge status={selected.status} />
-                </dd>
-                <dt className="text-caption">Original file name</dt>
-                <dd>{selected.original_filename}</dd>
-                <dt className="text-caption">Stored at</dt>
-                <dd className="text-figure">{selected.relative_path}</dd>
-                <dt className="text-caption">Added</dt>
-                <dd className="text-figure">
-                  {new Date(selected.ingested_at_ms).toLocaleString()}
-                </dd>
-              </dl>
-              <p className="text-caption">
-                The receipt viewer and extracted details are not built yet.
-              </p>
-            </section>
-          ) : (
-            <p className="muted">Select a receipt to see its details.</p>
-          )}
-        </main>
+        {selected ? (
+          <>
+            <ReceiptViewer key={selected.id} tripPath={loaded.trip_path} receipt={selected} />
+            <LineItemEditor
+              tripPath={loaded.trip_path}
+              receipt={selected}
+              tripDefault={trip.default_payment_method}
+              parsing={parsing !== null}
+              onSaved={(saved) => {
+                setLoaded(saved);
+                setError(null);
+              }}
+              onParse={() => void parse([selected.id])}
+              onError={fail}
+            />
+          </>
+        ) : (
+          <main className="workspace">
+            <p className="muted">Select a receipt to see it beside its line items.</p>
+          </main>
+        )}
       </div>
     </div>
   );

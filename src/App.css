@@ -244,11 +244,12 @@ fieldset {
   color: var(--color-warning);
 }
 
+/* Queue, then the receipt beside its line items. */
 .panes {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: 1fr 2fr 2fr;
 }
 
 .rail {
@@ -285,6 +286,7 @@ fieldset {
 }
 
 .workspace {
+  grid-column: span 2;
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-xl);
@@ -295,4 +297,131 @@ fieldset {
   grid-template-columns: auto 1fr;
   gap: var(--space-sm) var(--space-lg);
   align-items: center;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* For a table header that sighted users get from the column's content. */
+.visually-hidden {
+  position: absolute;
+  width: var(--hairline);
+  height: var(--hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The Parsing badge's glyph turns while Claude works, unless motion is turned down. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.badge-parsing [aria-hidden] {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .badge-parsing [aria-hidden] {
+    animation: spin 1s linear infinite;
+  }
+}
+
+/* Receipt Viewer */
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.viewer > .banner {
+  margin: var(--space-md) var(--space-lg) 0;
+}
+
+.viewer-toolbar {
+  flex-wrap: wrap;
+  padding: var(--space-sm) var(--space-lg);
+  background: var(--color-surface);
+  border-bottom: var(--hairline) solid var(--color-border);
+}
+
+.viewer-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-lg);
+}
+
+.viewer-pdf {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* The box takes the photo's shape; the photo is centered in it so it can turn in place. */
+.viewer-image {
+  position: relative;
+}
+
+.viewer-image img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+}
+
+/* Itemized Line-Item Editor */
+
+.editor {
+  display: grid;
+  align-content: start;
+  gap: var(--space-md);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border-left: var(--hairline) solid var(--color-border);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.line-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.line-table th {
+  padding: var(--space-xs);
+  color: var(--color-text-secondary);
+  font: var(--type-caption);
+  font-feature-settings: var(--font-features);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.line-table td {
+  padding: var(--space-xs);
+  border-top: var(--hairline) solid var(--color-border-subtle);
+}
+
+.line-table .input {
+  padding: var(--space-xs);
+}
+
+.line-table .amount {
+  text-align: right;
+}
+
+/* A select sized to its cell hides its value; let it keep its own width and the table scroll. */
+.line-table select {
+  width: auto;
 }
