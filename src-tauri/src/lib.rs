@@ -347,7 +347,10 @@ async fn read_receipt_bytes(
     relative_path: String,
 ) -> Result<tauri::ipc::Response, TripError> {
     let file = open_receipt_file(&state, &trip_path, &relative_path)?;
-    Ok(tauri::ipc::Response::new(fs::read(file)?))
+    let bytes = trip::read_capped(&file, extract::MAX_FILE_BYTES)?.ok_or_else(|| {
+        invalid("This file is over 20 MB, too large to show here. Use Open in System Viewer.")
+    })?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Opens one receipt file in the program Windows uses for that file type.

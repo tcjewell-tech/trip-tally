@@ -3,7 +3,7 @@
 
 use crate::trip::{
     Confidence, DetectedPaymentMethod, LineCategory, LineItem, PaymentMethod, ReceiptItem,
-    ReceiptStatus, ReceiptType, is_iso_date, line_total,
+    ReceiptStatus, ReceiptType, is_iso_date, line_total, read_capped,
 };
 use base64::Engine;
 use serde::Deserialize;
@@ -19,7 +19,7 @@ const API_VERSION: &str = "2026-10-21";
 /// Lets Anthropic pass a request this model declines to a fallback model in the same call.
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// base64 adds a third to the size, and one request may carry 32 MB.
-const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 
 const SYSTEM_PROMPT: &str = "\
 You read one travel receipt for a U.S. government travel voucher and return what is printed on it as JSON. \
@@ -435,10 +435,9 @@ pub async fn extract(
     trip_default: PaymentMethod,
 ) -> Result<Extraction, ExtractError> {
     let media_type = media_type(file).ok_or(ExtractError::UnsupportedFile)?;
-    let bytes = std::fs::read(file).map_err(|e| ExtractError::Unreadable(e.to_string()))?;
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(ExtractError::TooLarge);
-    }
+    let bytes = read_capped(file, MAX_FILE_BYTES)
+        .map_err(|e| ExtractError::Unreadable(e.to_string()))?
+        .ok_or(ExtractError::TooLarge)?;
     let file_base64 = base64::engine::general_purpose::STANDARD.encode(bytes);
     let body = request_body(media_type, &file_base64, trip_default);
     parse_response(&send(api_key, &body).await?)

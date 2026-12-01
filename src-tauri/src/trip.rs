@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -480,13 +480,19 @@ pub fn line_total(base_cents: i64, tax_cents: i64) -> Option<i64> {
 }
 
 /// The file behind a receipt's `relative_path`. Refuses anything that is not a
-/// plain file directly inside `<trip>/raw/`, so the frontend cannot read or
-/// send any other file on the disk.
+/// receipt-type file directly inside `<trip>/raw/`, so the frontend cannot read,
+/// send, or open any other file on the disk. The type check matters most for
+/// `open_receipt`: Windows would run a program file instead of showing it.
 pub fn receipt_file(trip_path: &Path, relative_path: &str) -> Result<PathBuf, TripError> {
     let outside = || invalid("That file is not in this trip's raw folder.");
     let name = relative_path.strip_prefix("raw/").ok_or_else(outside)?;
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
         return Err(outside());
+    }
+    if !is_receipt_file(name) {
+        return Err(invalid(
+            "That file is not a receipt type (PDF, JPG, PNG, WEBP or HEIC).",
+        ));
     }
     let raw = trip_path.join(RAW_DIR);
     let file = raw.join(name);
@@ -497,6 +503,13 @@ pub fn receipt_file(trip_path: &Path, relative_path: &str) -> Result<PathBuf, Tr
         return Err(outside());
     }
     Ok(file)
+}
+
+/// Reads a file, but never more than `max` bytes into memory. `None` if it is larger.
+pub fn read_capped(file: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    File::open(file)?.take(max + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= max).then_some(bytes))
 }
 
 /// Loads the trip, changes one receipt, and saves with the sync conflict check.
@@ -902,6 +915,8 @@ mod tests {
         let trip_path = create_trip(&root.0, new_trip("Paths"), 1).unwrap();
         let raw = trip_path.join(RAW_DIR);
         fs::write(raw.join("taxi.pdf"), "pdf").unwrap();
+        fs::write(raw.join("tool.exe"), "program").unwrap();
+        fs::write(raw.join("notes.txt"), "text").unwrap();
         fs::create_dir(raw.join("sub")).unwrap();
         fs::write(root.0.join("secret.txt"), "secret").unwrap();
 
@@ -923,6 +938,8 @@ mod tests {
             "raw/",
             "raw/sub",
             "raw/missing.pdf",
+            "raw/tool.exe",
+            "raw/notes.txt",
         ] {
             assert!(
                 matches!(
@@ -932,6 +949,19 @@ mod tests {
                 "{attack} was not refused"
             );
         }
+    }
+
+    #[test]
+    fn read_capped_stops_at_the_limit() {
+        let root = TempDir::new("capped");
+        let file = root.0.join("ten.pdf");
+        fs::write(&file, "0123456789").unwrap();
+
+        assert_eq!(
+            read_capped(&file, 10).unwrap(),
+            Some(b"0123456789".to_vec())
+        );
+        assert_eq!(read_capped(&file, 9).unwrap(), None);
     }
 
     #[test]
