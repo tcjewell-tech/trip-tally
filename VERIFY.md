@@ -66,6 +66,8 @@ Rows 31 to 36: P0 #2 (receipt parsing, receipt viewer, line-item editor), branch
 | 36 | Screenshots of the real window from row 35 (dark mode, 1440 by 900) | [verified] Looked at four: the three panes (queue, receipt, line items) lay out side by side; the rotated photo and the PDF render; the line-item table is narrow in its pane and scrolls sideways. One fix came out of it: the dropdowns in the table were squeezed to an arrow with no value showing, and now keep their own width. Not compared with the Stitch screens, and light mode was not looked at. |
 | 37 | One live parse through the real window, 2026-11-30, with the owner's API key in `.env` (the key was not read or printed) | [verified] A made-up one-page hotel folio PDF (two nights at $129.00, occupancy tax $16.77 each night, valet $35.00, wine $14.50, paid with a card ending 1234) was sent with "Parse All Pending". It came back in 8.1 seconds as 6 lines: Lodging, LodgingTax, Lodging, LodgingTax, Valet, Alcohol, each on the right date with the right amount in whole cents, summing to the folio's 34104. The payment line was left out. Merchant "Test Inn & Suites", receipt date 2026-01-14, type Lodging, card ending 1234, confidence High. The card was reported as Unknown, as the prompt asks when a receipt shows only a card brand, so the lines took the trip's default, GTCC. The receipt moved to Needs Review and the editor showed the lines beside the PDF. One test file only; not a real receipt, a photo, or a rental car agreement. |
 | 38 | The two fixes from the automated security review of P0 #2 (commit `53edb0c`), 2026-11-30 | [verified] `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` exit 0 with 21 tests; `npm run lint`, `npm test` (35 tests) and `npm run build` exit 0. `receipt_file` now refuses any file in `raw/` that is not a receipt type, so "Open in System Viewer" cannot be made to run a program file: the path test now refuses 15 paths, including a `.exe` and a `.txt` that exist in `raw/`. Receipt files are read through `read_capped`, which never loads more than 20 MB into memory, for parsing and for the viewer; a test reads a 10-byte file with limits of 10 and 9. Neither fix was exercised in the real window. |
+| 39 | The content security policy in a built copy of the app (`npm run tauri build -- --debug --no-bundle`, exit 0), branch `fix/content-security-policy`, 2026-12-01, Windows 10, driven by a script over WebView2 remote debugging | [verified] The policy is active: a script injected into the page did not run, and a request to another website was blocked by `connect-src`. Under it the app still worked: backend calls succeeded, the folder watcher registered two files and the window updated, a PNG receipt drew at its real size, "Rotate 90°" applied, and a PDF receipt showed in its embedded frame (looked at in a screenshot). The only policy messages in the console were the two probes. This is also the first time a non-dev build of the app was run. |
+| 40 | The same script against `npm run tauri dev` with the policy in the config | [verified] Dev mode still works exactly as before (same backend calls, watcher, photo, rotate and PDF). The policy is not enforced there: the injected script ran. In dev mode the page comes from the Vite dev server, which Tauri does not add the policy to. |
 
 ## Asserted
 
@@ -75,7 +77,7 @@ Rows 31 to 36: P0 #2 (receipt parsing, receipt viewer, line-item editor), branch
 
 ## Never Tested
 
-- `npm run tauri build`: no installer has been built or installed.
+- `npm run tauri build` as a release with an installer. Row 39 built a debug copy without one; nothing has been installed.
 - The second machine: clone, install, build, run.
 - macOS and Linux.
 - The window's 1280 by 800 minimum size, the light theme inside WebView2 (dark was seen in row 18), and switching the OS theme while the app runs.
@@ -91,7 +93,7 @@ Rows 31 to 36: P0 #2 (receipt parsing, receipt viewer, line-item editor), branch
 
 ## Known gaps
 
-- `src-tauri/tauri.conf.json` still has the starter template's `"csp": null` (no Content Security Policy). The window now shows receipt files (pictures, and PDFs in an embedded frame), which is the point this was meant to be fixed by. The viewer only ever builds a picture or a PDF from a receipt, never a web page, but a policy is still owed.
+- The content security policy (DECISIONS.md, ADR-011) protects built copies of the app only. `npm run tauri dev`, which is how the app is run today, is not covered (row 40).
 - The starter template's opener plugin (`tauri-plugin-opener`, `opener:default` permission) is installed and unused.
 - `npm run lint` is a type-check only (DECISIONS.md, ADR-005).
 - Two design questions are open: the light-mode primary button color and the dark-mode Parsing badge text (`DESIGN.md` section 7).
