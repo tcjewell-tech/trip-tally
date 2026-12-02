@@ -78,6 +78,11 @@ fieldset {
   color: var(--color-text-primary);
 }
 
+.banner-success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
 /* Badges. Status badges are pills (DESIGN.md section 7); the ruleset badge is not a status. */
 
 .badge {

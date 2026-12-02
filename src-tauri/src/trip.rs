@@ -255,7 +255,7 @@ pub fn is_iso_date(text: &str) -> bool {
 }
 
 /// Trip name with anything Windows cannot put in a folder name replaced.
-fn folder_name(trip_name: &str) -> String {
+pub fn folder_name(trip_name: &str) -> String {
     let safe: String = trip_name
         .chars()
         .map(|c| {
@@ -736,15 +736,15 @@ pub fn poll_once(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
 
     /// A fresh folder under the OS temp folder, removed when the test ends.
-    struct TempDir(PathBuf);
+    pub(crate) struct TempDir(pub(crate) PathBuf);
 
     impl TempDir {
-        fn new(test: &str) -> Self {
+        pub(crate) fn new(test: &str) -> Self {
             let path =
                 std::env::temp_dir().join(format!("triptally-{}-{test}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
@@ -759,7 +759,7 @@ mod tests {
         }
     }
 
-    fn new_trip(name: &str) -> NewTrip {
+    pub(crate) fn new_trip(name: &str) -> NewTrip {
         NewTrip {
             name: name.to_string(),
             start_date: "2026-01-12".to_string(),

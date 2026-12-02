@@ -521,3 +521,26 @@ test("meals and nights far over the cap have their own words, and a meal can be 
   expect(within(rows[2]).getByRole("button", { name: "Allow with Note…" })).toBeInTheDocument();
   expect(within(rows[0]).queryByRole("button", { name: "Allow with Note…" })).not.toBeInTheDocument();
 });
+
+test("Export DTS Sheet in the top bar opens Export & Bundle for this trip", async () => {
+  backend({
+    evaluate_trip_compliance: makeReport({
+      flag_count: 1,
+      flags: [flag("UNALLOWABLE_CHARGE", "Flag", "Alcohol of $18.00 is not reimbursable.")],
+    }),
+  });
+  renderDashboard([receipt("hotel.pdf", "Verified"), receipt("taxi.pdf", "Pending")]);
+  // The check has come back once the summary bar shows its count.
+  await screen.findByText("⚠ 1");
+
+  fireEvent.click(screen.getByRole("button", { name: "Export DTS Sheet" }));
+
+  const modal = within(screen.getByRole("dialog", { name: "Export & Bundle" }));
+  const check = within(modal.getByRole("region", { name: "Pre-Flight Check" }));
+  expect(check.getByText("1 of 2")).toBeInTheDocument();
+  expect(check.getByText(/Alcohol of \$18\.00/)).toBeInTheDocument();
+
+  fireEvent.click(modal.getByRole("button", { name: "Close" }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});

@@ -155,6 +155,15 @@ export interface ComplianceReport {
   split: SplitDisbursement;
 }
 
+export type ExportFormat = "xlsx" | "csv" | "both";
+
+/** What an export wrote (src-tauri/src/export.rs). */
+export interface Exported {
+  folder: string;
+  /** Full path of each file written. */
+  files: string[];
+}
+
 export interface LoadedTrip {
   trip_path: string;
   trip: TripWorkspace;

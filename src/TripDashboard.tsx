@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FlagsPanel, SummaryBar } from "./Compliance";
+import { ExportModal } from "./ExportModal";
 import { LineItemEditor } from "./LineItemEditor";
 import { NewTripModal } from "./NewTripModal";
 import { ReceiptQueue } from "./ReceiptQueue";
@@ -35,6 +36,7 @@ export function TripDashboard({
   /** Rust's check of the saved trip; null until the first one comes back. */
   const [report, setReport] = useState<ComplianceReport | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const { trip } = loaded;
   const selected = trip.receipts.find((r) => r.id === selectedId);
   const setup: NewTrip = {
@@ -194,6 +196,13 @@ export function TripDashboard({
         >
           Trip Settings
         </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowExport(true)}
+        >
+          Export DTS Sheet
+        </button>
         <span
           role="status"
           className={conflict ? "sync-status sync-conflict" : "sync-status"}
@@ -293,6 +302,14 @@ export function TripDashboard({
               setShowSettings(false);
             },
           }}
+        />
+      )}
+      {showExport && (
+        <ExportModal
+          tripPath={loaded.trip_path}
+          receipts={trip.receipts}
+          report={report}
+          onClose={() => setShowExport(false)}
         />
       )}
     </div>
