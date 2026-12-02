@@ -1,19 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TripDashboard } from "./TripDashboard";
-import { backend } from "./test-setup";
-import type { LoadedTrip, ReceiptItem, ReceiptStatus } from "./types";
-
-const receipt = (name: string, status: ReceiptStatus): ReceiptItem => ({
-  id: `r-${name}`,
-  original_filename: name,
-  relative_path: `raw/${name}`,
-  status,
-  ingested_at_ms: 1767268800000,
-});
+import { backend, makeReceipt as receipt } from "./test-setup";
+import type { LoadedTrip, ReceiptItem } from "./types";
 
 const loadedTrip = (receipts: ReceiptItem[]): LoadedTrip => ({
   trip_path: "X:\\Trips\\Winter Course",
@@ -27,7 +19,7 @@ const loadedTrip = (receipts: ReceiptItem[]): LoadedTrip => ({
     ruleset: "FTR",
     lodging_cap_cents: 10000,
     mie_cap_cents: 5000,
-    default_payment_method: "Gtcc",
+    default_payment_method: "GTCC",
     receipts,
   },
 });
@@ -63,17 +55,25 @@ test("Receipt Queue groups receipts by status, each with a worded badge", () => 
   expect(screen.getByRole("status")).toHaveTextContent("In sync");
   expect(screen.getByText("FTR")).toBeInTheDocument();
 
+  backend({ read_receipt_bytes: new ArrayBuffer(4) });
   fireEvent.click(queue.getByRole("button", { name: /dinner\.jpg/ }));
 
-  expect(screen.getByRole("heading", { name: "dinner.jpg" })).toBeInTheDocument();
-  expect(screen.getByText("raw/dinner.jpg")).toBeInTheDocument();
+  // The receipt opens beside its line items.
+  const viewer = within(screen.getByRole("region", { name: "Receipt Viewer" }));
+  expect(viewer.getByRole("heading", { name: "dinner.jpg" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Itemized Line-Item Editor" })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("read_receipt_bytes", {
+    tripPath: "X:\\Trips\\Winter Course",
+    relativePath: "raw/dinner.jpg",
+  });
 });
 
 test("Receipt Queue says so when the trip has no receipts", () => {
   renderDashboard([]);
 
   expect(screen.getByText("No receipts yet.")).toBeInTheDocument();
-  expect(screen.getByText("Select a receipt to see its details.")).toBeInTheDocument();
+  expect(screen.getByText("Select a receipt to see it beside its line items.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Parse All Pending" })).toBeDisabled();
 });
 
 test("a receipt the folder watcher found appears in the queue", () => {
@@ -148,4 +148,46 @@ test("dropped files go to Rust, and a conflict it reports raises the banner", as
   dropFiles(["C:\\in\\hotel.pdf"]);
 
   expect(await screen.findByRole("alert")).toHaveTextContent("changed outside this window");
+});
+
+test("Parse All Pending sends the pending receipts to Rust one at a time", async () => {
+  const initial = renderDashboard([
+    receipt("taxi.pdf", "Pending"),
+    receipt("done.pdf", "Verified"),
+    receipt("hotel.pdf", "Pending"),
+  ]);
+  const release: (() => void)[] = [];
+  vi.mocked(invoke).mockImplementation(
+    () => new Promise((resolve) => release.push(() => resolve(initial))),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Parse All Pending" }));
+
+  // The second receipt waits for the first to finish.
+  expect(await screen.findByText(/Parsing receipt 1 of 2/)).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Parse All Pending" })).toBeDisabled();
+  act(() => release[0]());
+  expect(await screen.findByText(/Parsing receipt 2 of 2/)).toBeInTheDocument();
+  act(() => release[1]());
+
+  await waitFor(() => expect(screen.queryByText(/Parsing receipt/)).not.toBeInTheDocument());
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ["extract_receipt", { tripPath: initial.trip_path, receiptId: "r-taxi.pdf" }],
+    ["extract_receipt", { tripPath: initial.trip_path, receiptId: "r-hotel.pdf" }],
+  ]);
+});
+
+test("a missing API key stops the run and says what to do", async () => {
+  renderDashboard([receipt("taxi.pdf", "Pending"), receipt("hotel.pdf", "Pending")]);
+  vi.mocked(invoke).mockRejectedValue({
+    kind: "MissingApiKey",
+    message: "No Anthropic API key was found. Copy .env.example to .env.",
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Parse All Pending" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("No Anthropic API key was found");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Parsing receipt/)).not.toBeInTheDocument();
 });

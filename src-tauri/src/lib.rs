@@ -1,3 +1,4 @@
+mod extract;
 mod trip;
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use trip::{NewTrip, TripError, TripSummary, TripWorkspace, invalid};
+use tauri_plugin_opener::OpenerExt;
+use trip::{NewTrip, ReceiptItem, ReceiptStatus, TripError, TripSummary, TripWorkspace, invalid};
 
 /// How often the folder watcher looks at the open trip's `raw/` folder.
 // shortcut: polling, because it needs no new crate and its two-look rule is the
@@ -103,6 +105,15 @@ fn loaded(open: &OpenTrip, trip: TripWorkspace) -> LoadedTrip {
         trip,
         last_modified_ms: open.last_modified_ms,
     }
+}
+
+/// The open trip, if it is the one at `trip_path`.
+fn open_at<'a>(inner: &'a mut Inner, trip_path: &str) -> Result<&'a mut OpenTrip, TripError> {
+    inner
+        .open
+        .as_mut()
+        .filter(|open| open.path == Path::new(trip_path))
+        .ok_or_else(no_open_trip)
 }
 
 fn no_open_trip() -> TripError {
@@ -231,11 +242,7 @@ fn ingest_receipt_files(
     source_paths: Vec<PathBuf>,
 ) -> Result<IngestResult, TripError> {
     let mut inner = lock(&state);
-    let open = inner
-        .open
-        .as_mut()
-        .filter(|open| open.path == Path::new(&trip_path))
-        .ok_or_else(no_open_trip)?;
+    let open = open_at(&mut inner, &trip_path)?;
     let (trip, ignored) = trip::ingest_receipt_files(
         &open.path,
         &source_paths,
@@ -246,6 +253,120 @@ fn ingest_receipt_files(
         loaded: loaded(open, trip),
         ignored,
     })
+}
+
+/// Sends one receipt to Claude and stores what it read. A failed parse is kept
+/// on the receipt as `extraction_error`, so manual entry still works; only a
+/// missing API key, a sync conflict, or a disk error comes back as `Err`.
+#[tauri::command]
+async fn extract_receipt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trip_path: String,
+    receipt_id: String,
+) -> Result<LoadedTrip, TripError> {
+    // Checked first, so a missing key leaves the receipt as it was.
+    let api_key = extract::api_key().map_err(|e| TripError::MissingApiKey {
+        message: e.to_string(),
+    })?;
+
+    // The lock is released before the network call: parsing takes many seconds.
+    let (file, trip_default) = {
+        let mut inner = lock(&state);
+        let open = open_at(&mut inner, &trip_path)?;
+        let mut job = None;
+        let trip = trip::update_receipt(
+            &open.path,
+            &mut open.last_modified_ms,
+            &receipt_id,
+            |receipt, trip_default| {
+                let file = trip::receipt_file(&open.path, &receipt.relative_path)?;
+                job = Some((file, trip_default));
+                receipt.status = ReceiptStatus::Parsing;
+                Ok(())
+            },
+        )?;
+        let _ = app.emit("trip-updated", loaded(open, trip));
+        job.ok_or_else(no_open_trip)?
+    };
+
+    let outcome = extract::extract(&api_key, &file, trip_default).await;
+
+    let mut inner = lock(&state);
+    let open = open_at(&mut inner, &trip_path)?;
+    let trip = trip::update_receipt(
+        &open.path,
+        &mut open.last_modified_ms,
+        &receipt_id,
+        |receipt, trip_default| {
+            match outcome {
+                Ok(extraction) => extraction.apply_to(receipt, trip_default, now_ms()),
+                Err(error) => extract::record_error(receipt, &error),
+            }
+            Ok(())
+        },
+    )?;
+    Ok(loaded(open, trip))
+}
+
+#[tauri::command]
+fn save_receipt_edits(
+    state: State<'_, AppState>,
+    trip_path: String,
+    receipt_id: String,
+    updated_receipt: ReceiptItem,
+) -> Result<LoadedTrip, TripError> {
+    let mut inner = lock(&state);
+    let open = open_at(&mut inner, &trip_path)?;
+    let trip = trip::update_receipt(
+        &open.path,
+        &mut open.last_modified_ms,
+        &receipt_id,
+        |receipt, _| trip::apply_edits(receipt, updated_receipt),
+    )?;
+    Ok(loaded(open, trip))
+}
+
+/// A receipt's file in the open trip. `receipt_file` keeps it inside `raw/`.
+fn open_receipt_file(
+    state: &State<'_, AppState>,
+    trip_path: &str,
+    relative_path: &str,
+) -> Result<PathBuf, TripError> {
+    let mut inner = lock(state);
+    let open = open_at(&mut inner, trip_path)?;
+    trip::receipt_file(&open.path, relative_path)
+}
+
+/// The bytes of one receipt file, for the viewer. Sent as raw bytes, not JSON.
+// async so a large file on a slow Drive folder is read off the main thread.
+#[tauri::command]
+async fn read_receipt_bytes(
+    state: State<'_, AppState>,
+    trip_path: String,
+    relative_path: String,
+) -> Result<tauri::ipc::Response, TripError> {
+    let file = open_receipt_file(&state, &trip_path, &relative_path)?;
+    let bytes = trip::read_capped(&file, extract::MAX_FILE_BYTES)?.ok_or_else(|| {
+        invalid("This file is over 20 MB, too large to show here. Use Open in System Viewer.")
+    })?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Opens one receipt file in the program Windows uses for that file type.
+#[tauri::command]
+fn open_receipt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trip_path: String,
+    relative_path: String,
+) -> Result<(), TripError> {
+    let file = open_receipt_file(&state, &trip_path, &relative_path)?;
+    app.opener()
+        .open_path(file.to_string_lossy(), None::<&str>)
+        .map_err(|e| TripError::Io {
+            message: e.to_string(),
+        })
 }
 
 /// Folder watcher for one opened trip. Tells the frontend when a receipt file
@@ -296,6 +417,10 @@ pub fn run() {
             save_trip,
             force_save_trip_with_backup,
             ingest_receipt_files,
+            extract_receipt,
+            save_receipt_edits,
+            read_receipt_bytes,
+            open_receipt,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -86,7 +86,7 @@ test("opening a trip shows its dashboard, and All Trips goes back", async () => 
       ruleset: "JTR",
       lodging_cap_cents: 10000,
       mie_cap_cents: 5000,
-      default_payment_method: "Gtcc",
+      default_payment_method: "GTCC",
       receipts: [],
     },
   };

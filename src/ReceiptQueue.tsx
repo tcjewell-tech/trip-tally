@@ -5,16 +5,37 @@ export function ReceiptQueue({
   receipts,
   selectedId,
   dragging,
+  parsing,
   onSelect,
+  onParseAll,
 }: {
   receipts: ReceiptItem[];
   selectedId: string | null;
   dragging: boolean;
+  parsing: { done: number; total: number } | null;
   onSelect: (id: string) => void;
+  onParseAll: () => void;
 }) {
+  const pending = receipts.filter((r) => r.status === "Pending").length;
   return (
     <aside className="rail" aria-label="Receipt Queue">
-      <h2 className="text-section-heading muted">Receipt Queue</h2>
+      <div className="row">
+        <h2 className="text-section-heading muted grow">Receipt Queue</h2>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={pending === 0 || parsing !== null}
+          onClick={onParseAll}
+        >
+          Parse All Pending
+        </button>
+      </div>
+      {parsing && (
+        <p role="status" className="text-caption">
+          <span aria-hidden="true">⟳ </span>
+          Parsing receipt {parsing.done + 1} of {parsing.total}…
+        </p>
+      )}
       <p className={dragging ? "dropzone dropzone-active" : "dropzone"}>
         Drop receipts here or sync via Drive folder
       </p>
