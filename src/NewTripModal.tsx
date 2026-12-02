@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { centsToDollars } from "./money";
+import { centsToDollars, formatMoney } from "./money";
 import {
   errorMessage,
   isSyncConflict,
   type LoadedTrip,
   type NewTrip,
   type PaymentMethod,
+  type PerDiemLookup,
   type Ruleset,
 } from "./types";
 
@@ -72,6 +73,37 @@ export function NewTripModal({
   );
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<string | null>(null);
+  // The ZIP code is only for the lookup; it is not saved with the trip.
+  const [zip, setZip] = useState("");
+  const [rateNote, setRateNote] = useState<string | null>(null);
+
+  /** Asks Rust for GSA's rates and fills both caps. The owner can still type over them. */
+  function lookUpRates() {
+    invoke<PerDiemLookup>("lookup_per_diem", {
+      zip: zip.trim(),
+      startDate: values.start_date,
+      endDate: values.end_date,
+    })
+      .then((found) => {
+        setValues((current) => ({
+          ...current,
+          lodging_cap: centsToDollars(found.lodging_cap_cents),
+          mie_cap: centsToDollars(found.mie_cap_cents),
+        }));
+        setFailure(null);
+        setRateNote(
+          `${found.city}, ${found.state}: lodging ${formatMoney(found.lodging_cap_cents)}, M&IE ${formatMoney(found.mie_cap_cents)}, fiscal year ${found.fiscal_year}.` +
+            (found.standard_rate ? " This is GSA's standard rate for places with no rate of their own." : "") +
+            (found.lodging_varies
+              ? " The lodging rate changes during this trip. This is the first month's rate, so check the later nights."
+              : ""),
+        );
+      })
+      .catch((e) => {
+        setRateNote(null);
+        setFailure(errorMessage(e));
+      });
+  }
 
   useEffect(() => {
     const element = dialog.current;
@@ -172,6 +204,32 @@ export function NewTripModal({
             ))}
           </div>
         </fieldset>
+        <div className="field">
+          <div className="row flag-note">
+            <label className="field grow">
+              <span className="text-caption">ZIP Code</span>
+              <input
+                className="input"
+                inputMode="numeric"
+                value={zip}
+                aria-describedby="zip-hint"
+                onChange={(e) => setZip(e.target.value)}
+              />
+            </label>
+            <button type="button" className="btn btn-secondary" onClick={lookUpRates}>
+              Look Up Rates
+            </button>
+          </div>
+          <span id="zip-hint" className="text-caption">
+            Optional. Fills the two caps below from GSA for the lower 48 states and DC. For
+            Alaska, Hawaii, territories and foreign trips, type the caps in.
+          </span>
+          {rateNote && (
+            <p role="status" className="banner banner-info">
+              {rateNote}
+            </p>
+          )}
+        </div>
         <div className="form-row">
           {field("lodging_cap", "Daily Lodging Cap ($)", "number")}
           {field("mie_cap", "Daily M&IE Cap ($)", "number")}

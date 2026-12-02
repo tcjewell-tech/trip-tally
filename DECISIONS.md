@@ -119,3 +119,10 @@ ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" a
   - **Single-day trips** stay at 100%: the app is meant for trips over 24 hours (owner).
 - **Why:** These replace three builder's choices in ADR-012 with the owner's rules.
 - **Consequences:** A meal paid on the GTCC no longer appears in GTCC Split. The `raw/` folder at the repo root now holds the owner's copies of the JTR and FTR for checking citations; git ignores everything in it but its README.
+
+## ADR-014: Per diem rates from the GSA Per Diem API
+
+- **Status:** Accepted (owner asked for automatic rates and created the key, 2026-12-02).
+- **Decision:** "Look Up Rates" in the trip form sends a ZIP code and the trip's fiscal year to `https://api.gsa.gov/travel/perdiem/v2/rates/zip/{zip}/year/{year}` from Rust (`src-tauri/src/per_diem.rs`) and fills the two caps, which the owner can still type over. The key is `GSA_API_KEY` in the same local `.env` file as the Anthropic key, read only by Rust and sent in the `x-api-key` header. No crate was added. Only the ZIP code and the fiscal year leave the machine.
+- **Why:** Typing caps by hand is the easiest place to get a trip wrong. GSA's API is the official source for the lower 48 states and DC, and it is free.
+- **Consequences:** A second network service and a second key. Alaska, Hawaii, territories and foreign rates stay manual: they are DoD's and the State Department's, and no official API was found for them. A trip keeps one lodging cap, so a rate that changes mid-trip is noted, not modeled. This feature is outside the five P0s in the spec.

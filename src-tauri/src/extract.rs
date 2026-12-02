@@ -140,6 +140,25 @@ pub fn api_key() -> Result<String, ExtractError> {
     resolve_api_key(std::env::var("ANTHROPIC_API_KEY").ok(), dotenv.as_deref())
 }
 
+/// Another key kept the same way (for example `GSA_API_KEY`): the environment
+/// variable, else the nearest `.env` file. `None` if it is missing or a placeholder.
+pub fn key_named(name: &str) -> Option<String> {
+    let dotenv = std::env::current_dir().ok().and_then(|cwd| {
+        cwd.ancestors()
+            .find_map(|dir| std::fs::read_to_string(dir.join(".env")).ok())
+    });
+    let usable = |key: String| {
+        let key = key.trim().to_string();
+        (!key.is_empty() && key != "your_key_here").then_some(key)
+    };
+    std::env::var(name).ok().and_then(usable).or_else(|| {
+        dotenv
+            .as_deref()
+            .and_then(|text| key_from_dotenv(text, name))
+            .and_then(usable)
+    })
+}
+
 fn resolve_api_key(from_env: Option<String>, dotenv: Option<&str>) -> Result<String, ExtractError> {
     // The placeholder from .env.example counts as no key.
     let usable = |key: String| {
@@ -148,18 +167,22 @@ fn resolve_api_key(from_env: Option<String>, dotenv: Option<&str>) -> Result<Str
     };
     from_env
         .and_then(usable)
-        .or_else(|| dotenv.and_then(key_from_dotenv).and_then(usable))
+        .or_else(|| {
+            dotenv
+                .and_then(|text| key_from_dotenv(text, "ANTHROPIC_API_KEY"))
+                .and_then(usable)
+        })
         .ok_or(ExtractError::MissingApiKey)
 }
 
-/// The value of `ANTHROPIC_API_KEY` in the text of a `.env` file.
+/// The value of the variable `name` in the text of a `.env` file.
 // shortcut: no comment after the value and no escapes; use the dotenvy crate if .env grows past one key.
-fn key_from_dotenv(text: &str) -> Option<String> {
+fn key_from_dotenv(text: &str, name: &str) -> Option<String> {
     text.lines().find_map(|line| {
         let line = line.trim();
         let line = line.strip_prefix("export ").unwrap_or(line);
         let value = line
-            .strip_prefix("ANTHROPIC_API_KEY")?
+            .strip_prefix(name)?
             .trim_start()
             .strip_prefix('=')?
             .trim();
