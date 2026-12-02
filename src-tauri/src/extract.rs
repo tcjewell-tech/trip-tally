@@ -3,7 +3,7 @@
 
 use crate::trip::{
     Confidence, DetectedPaymentMethod, LineCategory, LineItem, PaymentMethod, ReceiptItem,
-    ReceiptStatus, ReceiptType, is_iso_date, line_total, read_capped,
+    ReceiptStatus, ReceiptType, dollars, is_iso_date, line_total, read_capped,
 };
 use base64::Engine;
 use serde::Deserialize;
@@ -293,12 +293,6 @@ struct ExtractedLine {
     notes: Option<String>,
 }
 
-fn dollars(cents: i64) -> String {
-    let sign = if cents < 0 { "-" } else { "" };
-    let cents = cents.unsigned_abs();
-    format!("{sign}${}.{:02}", cents / 100, cents % 100)
-}
-
 impl Extraction {
     /// Writes the parse onto the receipt, replacing its line items, and marks it Needs Review.
     pub fn apply_to(self, receipt: &mut ReceiptItem, trip_default: PaymentMethod, now_ms: u64) {
@@ -338,6 +332,7 @@ impl Extraction {
                     total_cents: total,
                     payment_method: line.payment_method,
                     notes,
+                    override_note: None,
                 }
             })
             .collect();

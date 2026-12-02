@@ -2,7 +2,7 @@
 
 Personal desktop app (Tier 1) that reconciles travel receipts against JTR/FTR rules for DTS vouchers.
 
-Status: Phase 5. Built: P0 #1, trip workspaces (`trip.json` in a trips folder), receipt ingestion by drag-and-drop and by a folder watcher, and the sync conflict check (DECISIONS.md, ADR-008); and P0 #2, receipt parsing through the Claude API with a side-by-side receipt viewer and line-item editor (ADR-010). Not built yet: JTR/FTR engine, `.xlsx` export, receipt bundler.
+Status: Phase 5. Built: P0 #1, trip workspaces (`trip.json` in a trips folder), receipt ingestion by drag-and-drop and by a folder watcher, and the sync conflict check (DECISIONS.md, ADR-008); and P0 #2, receipt parsing through the Claude API with a side-by-side receipt viewer and line-item editor (ADR-010); and P0 #3, Trip Settings, the JTR/FTR rules engine with compliance flags, and split disbursement (ADR-012). Not built yet: `.xlsx` export, receipt bundler.
 
 ## Stack (locked)
 

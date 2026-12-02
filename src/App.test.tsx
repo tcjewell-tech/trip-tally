@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 import { backend } from "./test-setup";
@@ -12,6 +12,10 @@ const summary: TripSummary = {
   end_date: "2026-01-16",
   ruleset: "JTR",
   receipt_count: 2,
+  location: "Test City",
+  lodging_cap_cents: 10000,
+  mie_cap_cents: 5000,
+  default_payment_method: "GTCC",
 };
 
 test("Trips Home shows the onboarding card when no trips folder is chosen", async () => {
@@ -71,6 +75,45 @@ test("Trips Home warns without blocking when the trips folder is missing", async
   expect(await screen.findByRole("alert")).toHaveTextContent("Trips folder not found");
   expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
   expect(invoke).not.toHaveBeenCalledWith("list_trips");
+});
+
+test("Trip Settings on Trips Home edits a trip without opening it", async () => {
+  backend({
+    get_trips_root: { path: "X:\\Trips", exists: true },
+    list_trips: [summary],
+    update_trip_setup: null,
+  });
+  render(<App />);
+  const listings = () =>
+    vi.mocked(invoke).mock.calls.filter(([command]) => command === "list_trips");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Trip Settings" }));
+
+  expect(screen.getByRole("heading", { name: "Trip Settings" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Location")).toHaveValue("Test City");
+  expect(screen.getByLabelText("Daily M&IE Cap ($)")).toHaveValue(50);
+  expect(screen.getByRole("radio", { name: "JTR" })).toBeChecked();
+
+  fireEvent.click(screen.getByRole("radio", { name: "FTR" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  // The list is read again, so the row shows what was saved.
+  await waitFor(() => expect(listings()).toHaveLength(2));
+  expect(invoke).toHaveBeenCalledWith("update_trip_setup", {
+    tripPath: summary.trip_path,
+    tripConfig: {
+      name: "Winter Course",
+      start_date: "2026-01-12",
+      end_date: "2026-01-16",
+      location: "Test City",
+      ruleset: "FTR",
+      lodging_cap_cents: 10000,
+      mie_cap_cents: 5000,
+      default_payment_method: "GTCC",
+    },
+  });
+  expect(screen.queryByRole("heading", { name: "Trip Settings" })).not.toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalledWith("open_trip", expect.anything());
 });
 
 test("opening a trip shows its dashboard, and All Trips goes back", async () => {

@@ -137,6 +137,33 @@ test("Mark Verified saves the receipt as Verified", async () => {
   expect(savedReceipt().line_items).toHaveLength(3);
 });
 
+test("an override note set in the Compliance Flags panel does not wipe unsaved edits", () => {
+  const waiver = lineItem("w", { category: "LDW_CDW" });
+  const car = makeReceipt("car.pdf", "NeedsReview", { line_items: [waiver] });
+  const noted = {
+    ...car,
+    line_items: [{ ...waiver, override_note: "Required by the rental counter." }],
+  };
+  const editor = (receipt: ReceiptItem) => (
+    <LineItemEditor
+      tripPath={tripPath}
+      receipt={receipt}
+      tripDefault="Personal"
+      parsing={false}
+      onSaved={vi.fn()}
+      onParse={vi.fn()}
+      onError={vi.fn()}
+    />
+  );
+  const { rerender } = render(editor(car));
+  type("Line 1 base", "20");
+
+  // Rust stored a note on the line. Nothing the editor shows has changed.
+  rerender(editor(noted));
+
+  expect(screen.getByLabelText("Line 1 base")).toHaveValue("20");
+});
+
 test("an amount that is not a number blocks the save and is pointed out", () => {
   renderEditor(folio);
   type("Line 1 base", "12 dollars");

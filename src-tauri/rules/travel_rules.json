@@ -1,0 +1,60 @@
+{
+  "about": [
+    "TripTally reimbursement rules. Personal prep math for checking a voucher before you file it.",
+    "This file is not legal or audit authority. DTS and your approving official decide what is paid.",
+    "Every value is a default the owner chose in the P0 #3 brief. You may edit any of them; check each against the current regulation first.",
+    "The file is built into the app, so restart TripTally after a change."
+  ],
+  "fields": {
+    "receipt_threshold_cents": "An expense at or above this amount needs a receipt. Whole cents: 7500 is $75.00.",
+    "receipt_always_required_categories": "Line-item categories that need a receipt at any amount.",
+    "mie_first_last_day_multiplier": "Share of the Daily M&IE Cap paid on the first and on the last travel day. 0.75 is 75%. Must be between 0 and 1.",
+    "mie_single_day_multiplier": "Share of the Daily M&IE Cap paid when the trip starts and ends on the same date. 1.0 is a full day. Must be between 0 and 1.",
+    "unallowable_categories": "Line-item categories left out of the reimbursable total, unless you allow a line with a note.",
+    "covered_by_mie_categories": "Line-item categories the flat M&IE allowance already pays for. They are left out of the reimbursable total, unless you allow a line with a note for a special circumstance.",
+    "lodging_over_cap_policy": "\"flag\" flags a night whose lodging base rate (before tax) is over the trip's Daily Lodging Cap. \"off\" skips that check. Neither changes the reimbursable total.",
+    "lodging_cap_tier_2_percent": "A night over this percent of the Daily Lodging Cap gets the second kind of lodging flag. 200 means more than twice the cap. Whole number, 100 or more.",
+    "lodging_cap_tier_3_percent": "A night over this percent of the Daily Lodging Cap gets the third kind of lodging flag. Whole number, not below tier 2."
+  },
+  "rounding": "A share of a cents amount is rounded to the nearest cent, and exactly half a cent rounds up. Each reduced day is rounded on its own, then the days are added.",
+  "categories": "Category names are the ones in the line-item editor: Lodging, LodgingTax, RentalCar, RentalCarTax, Airfare, Parking, Tolls, Fuel, Baggage, Transit, Meal, Alcohol, RoomService, Valet, LDW_CDW, Other.",
+  "citations": {
+    "about": "Where each JTR value was read, in the owner's copy of the JTR dated 12/01/2026. A citation is good only for that edition. The owner's FTR copy is the 2021 edition, whose section numbers were replaced on 2025-12-08, so no FTR paragraph is cited yet.",
+    "receipt_threshold_cents": "JTR 010301-A: an itemized receipt for each lodging expense regardless of amount, and any individual expenditure of $75 or more.",
+    "receipt_always_required_categories": "JTR 010301-A names lodging only. Rental car and airfare are the owner's additions; no paragraph found for them.",
+    "missing_receipt_memo": "JTR 010301-B: a lost receipt statement explaining the circumstances, with the same information as the lost receipt.",
+    "mie_first_last_day_multiplier": "JTR 020310 and Table 2-20: 75% of the M&IE rate on the day of departure and the day of return.",
+    "mie_single_day_multiplier": "Differs from the JTR. Table 2-20 gives no per diem for 12 hours or less and 75% for more than 12 but less than 24 hours. The owner keeps 1.0 because the app is meant for trips over 24 hours.",
+    "covered_by_mie_categories": "JTR 020301 (Daily Allowances): meals are paid through the M&IE rate. Not read line by line.",
+    "unallowable_categories": "LDW_CDW: JTR 020209-D, optional rental insurance is reimbursed only in foreign areas where the law requires it. Alcohol: the JTR excludes alcoholic beverages wherever actual meal costs are paid; no single general paragraph. Valet: the word does not appear in the JTR; parking fees are reimbursable when the AO approves them (020209), so this one is the owner's call.",
+    "lodging_cap_tier_3_percent": "JTR 020307-A: an AO may approve actual expense allowance (AEA) up to 300% of the locality per diem rate; 020307-D covers more than 300%, rare and outside the continental US.",
+    "lodging_cap_tier_2_percent": "No 200% level appears in the JTR text. The owner's value.",
+    "lodging_tax": "JTR 020303, Table 2-15, rules 12 and 13: reimbursable in the US and non-foreign areas, limited when lodging is over the rate without AEA; part of lodging in foreign areas. The app does not apply that limit."
+  },
+  "rulesets": {
+    "JTR": {
+      "source": "Owner's defaults from the P0 #3 brief and his answers of 2026-12-02. Not yet checked line by line against the JTR.",
+      "receipt_threshold_cents": 7500,
+      "receipt_always_required_categories": ["Lodging", "LodgingTax", "RentalCar", "RentalCarTax", "Airfare"],
+      "mie_first_last_day_multiplier": 0.75,
+      "mie_single_day_multiplier": 1.0,
+      "unallowable_categories": ["Alcohol", "Valet", "LDW_CDW"],
+      "covered_by_mie_categories": ["Meal", "RoomService"],
+      "lodging_over_cap_policy": "flag",
+      "lodging_cap_tier_2_percent": 200,
+      "lodging_cap_tier_3_percent": 300
+    },
+    "FTR": {
+      "source": "Owner's defaults from the P0 #3 brief and his answers of 2026-12-02. Not yet checked line by line against the FTR.",
+      "receipt_threshold_cents": 7500,
+      "receipt_always_required_categories": ["Lodging", "LodgingTax", "RentalCar", "RentalCarTax", "Airfare"],
+      "mie_first_last_day_multiplier": 0.75,
+      "mie_single_day_multiplier": 1.0,
+      "unallowable_categories": ["Alcohol", "Valet", "LDW_CDW"],
+      "covered_by_mie_categories": ["Meal", "RoomService"],
+      "lodging_over_cap_policy": "flag",
+      "lodging_cap_tier_2_percent": 200,
+      "lodging_cap_tier_3_percent": 300
+    }
+  }
+}

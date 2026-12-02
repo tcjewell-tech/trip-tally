@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { NewTripModal } from "./NewTripModal";
 import { backend } from "./test-setup";
+import type { NewTrip } from "./types";
 
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -71,6 +72,43 @@ test("New Trip sends a valid trip to the backend with caps in cents", async () =
       default_payment_method: "Personal",
     },
   });
+});
+
+test("Trip Settings opens with the trip's values and saves changed caps in cents", async () => {
+  const tripPath = "X:\\Trips\\Winter Course";
+  const trip: NewTrip = {
+    name: "Winter Course",
+    start_date: "2026-01-12",
+    end_date: "2026-01-16",
+    location: "Test City",
+    ruleset: "FTR",
+    lodging_cap_cents: 10050,
+    mie_cap_cents: 5000,
+    default_payment_method: "Personal",
+  };
+  const saved = { trip_path: tripPath, last_modified_ms: 2, trip: { ...trip, id: "trip-1", receipts: [] } };
+  backend({ update_trip_setup: saved });
+  const onSaved = vi.fn();
+  render(<NewTripModal onClose={() => {}} editing={{ tripPath, trip, onSaved }} />);
+
+  expect(screen.getByRole("heading", { name: "Trip Settings" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Trip Name")).toHaveValue("Winter Course");
+  expect(screen.getByLabelText("Start Date")).toHaveValue("2026-01-12");
+  expect(screen.getByLabelText("Location")).toHaveValue("Test City");
+  expect(screen.getByLabelText("Daily Lodging Cap ($)")).toHaveValue(100.5);
+  expect(screen.getByRole("radio", { name: "FTR" })).toBeChecked();
+  expect(screen.getByLabelText("Default Payment Method")).toHaveValue("Personal");
+
+  fill("Daily Lodging Cap ($)", "150");
+  fill("Daily M&IE Cap ($)", "60.25");
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+  expect(invoke).toHaveBeenCalledWith("update_trip_setup", {
+    tripPath,
+    tripConfig: { ...trip, lodging_cap_cents: 15000, mie_cap_cents: 6025 },
+  });
+  expect(invoke).not.toHaveBeenCalledWith("create_trip", expect.anything());
 });
 
 test("New Trip shows the backend's reason when the trip cannot be created", async () => {

@@ -25,6 +25,10 @@ coverage
 review-bundle*.md
 HANDOFF.md
 
+# Regulation reference files the owner drops in (JTR, FTR): local only
+/raw/*
+!/raw/README.md
+
 # Logs
 *.log
 

@@ -9,6 +9,11 @@ export function dollarsToCents(text: string): number | null {
   return match[1] && cents !== 0 ? -cents : cents;
 }
 
+/** 12950 becomes "$129.50", -500 becomes "-$5.00". */
+export function formatMoney(cents: number): string {
+  return `${cents < 0 ? "-" : ""}$${centsToDollars(Math.abs(cents))}`;
+}
+
 /** 12950 becomes "129.50". */
 export function centsToDollars(cents: number): string {
   const abs = Math.abs(cents);

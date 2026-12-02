@@ -101,6 +101,10 @@ pub struct LineItem {
     pub total_cents: i64,
     pub payment_method: PaymentMethod,
     pub notes: Option<String>,
+    /// The owner's reason for claiming a line the rules mark unallowable. A line
+    /// with a note here counts as reimbursable (`rules_engine.rs`).
+    #[serde(default)]
+    pub override_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +137,10 @@ pub struct ReceiptItem {
     /// Why the last parse failed, in words for the owner. Cleared by the next parse.
     #[serde(default)]
     pub extraction_error: Option<String>,
+    /// The owner ticked "Missing receipt memo": this receipt's file is gone and
+    /// a memo will stand in for it.
+    #[serde(default)]
+    pub missing_receipt_memo: bool,
 }
 
 /// The contents of `trip.json`. Money is whole cents so it never passes through a float.
@@ -171,6 +179,12 @@ pub struct TripSummary {
     pub end_date: String,
     pub ruleset: Ruleset,
     pub receipt_count: usize,
+    // The rest of what the Trip Settings form shows, so Trips Home can open it
+    // without opening the trip.
+    pub location: String,
+    pub lodging_cap_cents: u64,
+    pub mie_cap_cents: u64,
+    pub default_payment_method: PaymentMethod,
 }
 
 /// Sent to the frontend as `{ "kind": "...", ... }`.
@@ -255,6 +269,20 @@ fn folder_name(trip_name: &str) -> String {
     safe.trim().to_string()
 }
 
+/// What the trip form must satisfy, for a new trip and for an edit alike.
+fn check_setup(setup: &NewTrip) -> Result<(), TripError> {
+    if setup.name.trim().is_empty() {
+        return Err(invalid("Trip name is required."));
+    }
+    if !is_iso_date(&setup.start_date) || !is_iso_date(&setup.end_date) {
+        return Err(invalid("Dates must look like 2026-01-31."));
+    }
+    if setup.end_date < setup.start_date {
+        return Err(invalid("End date is before start date."));
+    }
+    Ok(())
+}
+
 /// Creates `<root>/<trip name>/` with a `raw/` folder and the first `trip.json`.
 pub fn create_trip(root: &Path, new: NewTrip, now_ms: u64) -> Result<PathBuf, TripError> {
     let name = new.name.trim();
@@ -262,12 +290,7 @@ pub fn create_trip(root: &Path, new: NewTrip, now_ms: u64) -> Result<PathBuf, Tr
     if folder.is_empty() {
         return Err(invalid("Trip name is required."));
     }
-    if !is_iso_date(&new.start_date) || !is_iso_date(&new.end_date) {
-        return Err(invalid("Dates must look like 2026-01-31."));
-    }
-    if new.end_date < new.start_date {
-        return Err(invalid("End date is before start date."));
-    }
+    check_setup(&new)?;
 
     let trip_path = root.join(folder);
     fs::create_dir(&trip_path).map_err(|e| match e.kind() {
@@ -291,6 +314,28 @@ pub fn create_trip(root: &Path, new: NewTrip, now_ms: u64) -> Result<PathBuf, Tr
     Ok(trip_path)
 }
 
+/// Saves the Trip Settings form over an existing trip, keeping its id and
+/// receipts. `expected_ms` is the version an open window loaded; without one,
+/// the version read here is the one checked. The trip's folder is not renamed.
+pub fn update_trip_setup(
+    trip_path: &Path,
+    setup: NewTrip,
+    expected_ms: Option<u64>,
+) -> Result<(TripWorkspace, u64), TripError> {
+    check_setup(&setup)?;
+    let (mut trip, loaded_ms) = load_trip(trip_path)?;
+    trip.name = setup.name.trim().to_string();
+    trip.start_date = setup.start_date;
+    trip.end_date = setup.end_date;
+    trip.location = setup.location.trim().to_string();
+    trip.ruleset = setup.ruleset;
+    trip.lodging_cap_cents = setup.lodging_cap_cents;
+    trip.mie_cap_cents = setup.mie_cap_cents;
+    trip.default_payment_method = setup.default_payment_method;
+    let last_modified_ms = save_trip(trip_path, &trip, expected_ms.unwrap_or(loaded_ms))?;
+    Ok((trip, last_modified_ms))
+}
+
 /// Every folder directly under `root` that holds a readable `trip.json`, newest trip first.
 pub fn list_trips(root: &Path) -> Result<Vec<TripSummary>, TripError> {
     let mut trips = Vec::new();
@@ -304,6 +349,10 @@ pub fn list_trips(root: &Path) -> Result<Vec<TripSummary>, TripError> {
                 end_date: trip.end_date,
                 ruleset: trip.ruleset,
                 receipt_count: trip.receipts.len(),
+                location: trip.location,
+                lodging_cap_cents: trip.lodging_cap_cents,
+                mie_cap_cents: trip.mie_cap_cents,
+                default_payment_method: trip.default_payment_method,
             });
         }
     }
@@ -474,6 +523,57 @@ pub fn ingest_receipt_files(
     Ok((trip, ignored))
 }
 
+/// Whether `path` is a folder name directly inside `root`, with nothing like
+/// `..` that would point somewhere else once the disk resolves it.
+pub fn is_direct_child(root: &Path, path: &Path) -> bool {
+    // `file_name` is `None` for a path ending in `..`, which `parent` alone lets through.
+    path.file_name().is_some() && path.parent() == Some(root)
+}
+
+/// The file name in a receipt's `raw/<name>` path, or `None` if the path is
+/// anything but a single name directly inside `raw/`.
+fn raw_file_name(relative_path: &str) -> Option<&str> {
+    let name = relative_path.strip_prefix("raw/")?;
+    let plain = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':']);
+    plain.then_some(name)
+}
+
+/// True only when the disk says the file is not there. If the folder cannot be
+/// read just now (Google Drive offline), the file is not called missing.
+pub fn receipt_file_is_missing(trip_path: &Path, relative_path: &str) -> bool {
+    // Only a plain file name directly inside raw/ is ever looked up. Anything
+    // else (a tampered trip.json could name a network share) is not probed.
+    raw_file_name(relative_path)
+        .is_some_and(|name| matches!(trip_path.join(RAW_DIR).join(name).try_exists(), Ok(false)))
+}
+
+/// Writes the owner's reason for claiming an unallowable line, or clears it
+/// with `None` or a blank note. Only that one line changes.
+pub fn set_override_note(
+    receipt: &mut ReceiptItem,
+    line_item_id: &str,
+    note: Option<String>,
+) -> Result<(), TripError> {
+    let line = receipt
+        .line_items
+        .iter_mut()
+        .find(|line| line.id == line_item_id)
+        .ok_or_else(|| {
+            invalid("That line item is no longer on this receipt. Nothing was changed.")
+        })?;
+    line.override_note = note
+        .map(|note| note.trim().to_string())
+        .filter(|note| !note.is_empty());
+    Ok(())
+}
+
+/// 12950 becomes "$129.50", for messages shown to the owner.
+pub fn dollars(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let cents = cents.unsigned_abs();
+    format!("{sign}${}.{:02}", cents / 100, cents % 100)
+}
+
 /// Base plus tax in whole cents. `None` only if the sum does not fit.
 pub fn line_total(base_cents: i64, tax_cents: i64) -> Option<i64> {
     base_cents.checked_add(tax_cents)
@@ -485,10 +585,7 @@ pub fn line_total(base_cents: i64, tax_cents: i64) -> Option<i64> {
 /// `open_receipt`: Windows would run a program file instead of showing it.
 pub fn receipt_file(trip_path: &Path, relative_path: &str) -> Result<PathBuf, TripError> {
     let outside = || invalid("That file is not in this trip's raw folder.");
-    let name = relative_path.strip_prefix("raw/").ok_or_else(outside)?;
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
-        return Err(outside());
-    }
+    let name = raw_file_name(relative_path).ok_or_else(outside)?;
     if !is_receipt_file(name) {
         return Err(invalid(
             "That file is not a receipt type (PDF, JPG, PNG, WEBP or HEIC).",
@@ -556,6 +653,14 @@ pub fn apply_edits(receipt: &mut ReceiptItem, edited: ReceiptItem) -> Result<(),
         // Rust owns the sum; whatever total the frontend showed is not trusted.
         line.total_cents = line_total(line.base_cents, line.tax_cents)
             .ok_or_else(|| invalid("A line item amount is too large."))?;
+        // The editor does not carry override notes; `set_override_note` is the only
+        // way to write one. A line keeps the note it had, unless its category
+        // changed: the reason was given for the old category.
+        line.override_note = receipt
+            .line_items
+            .iter()
+            .find(|stored| stored.id == line.id && stored.category == line.category)
+            .and_then(|stored| stored.override_note.clone());
     }
     receipt.merchant = edited
         .merchant
@@ -910,6 +1015,238 @@ mod tests {
     }
 
     #[test]
+    fn list_trips_carries_what_the_trip_settings_form_shows() {
+        let root = TempDir::new("list-setup");
+        create_trip(&root.0, new_trip("Setup"), 1).unwrap();
+
+        let summary = &list_trips(&root.0).unwrap()[0];
+
+        assert_eq!(summary.location, "Test City");
+        assert_eq!(summary.lodging_cap_cents, 10_000);
+        assert_eq!(summary.mie_cap_cents, 5_000);
+        assert_eq!(summary.default_payment_method, PaymentMethod::Gtcc);
+    }
+
+    #[test]
+    fn trip_setup_edits_are_saved_and_keep_the_id_and_receipts() {
+        let root = TempDir::new("setup");
+        let trip_path = create_trip(&root.0, new_trip("Setup"), 1).unwrap();
+        let (_, mut ms) = load_trip(&trip_path).unwrap();
+        fs::write(root.0.join("taxi.pdf"), "pdf").unwrap();
+        let source = [root.0.join("taxi.pdf")];
+        let (before, _) = ingest_receipt_files(&trip_path, &source, &mut ms, 7).unwrap();
+        let edited = || NewTrip {
+            name: "  Spring Course ".to_string(),
+            start_date: "2026-03-02".to_string(),
+            end_date: "2026-03-06".to_string(),
+            location: " Other City ".to_string(),
+            ruleset: Ruleset::Ftr,
+            lodging_cap_cents: 15_000,
+            mie_cap_cents: 6_000,
+            default_payment_method: PaymentMethod::Personal,
+        };
+
+        let (trip, new_ms) = update_trip_setup(&trip_path, edited(), Some(ms)).unwrap();
+
+        assert_eq!(before.receipts.len(), 1);
+        assert_eq!(
+            trip,
+            TripWorkspace {
+                id: before.id,
+                name: "Spring Course".to_string(),
+                start_date: "2026-03-02".to_string(),
+                end_date: "2026-03-06".to_string(),
+                location: "Other City".to_string(),
+                ruleset: Ruleset::Ftr,
+                lodging_cap_cents: 15_000,
+                mie_cap_cents: 6_000,
+                default_payment_method: PaymentMethod::Personal,
+                receipts: before.receipts,
+            }
+        );
+        assert_eq!(load_trip(&trip_path).unwrap(), (trip, new_ms));
+
+        // A change synced from the other PC since this window loaded the trip is not overwritten.
+        touch_from_another_pc(&trip_path);
+        assert!(matches!(
+            update_trip_setup(&trip_path, edited(), Some(new_ms)),
+            Err(TripError::SyncConflict { .. })
+        ));
+        // From Trips Home no version is loaded yet, so the one read for the edit is the one checked.
+        assert!(update_trip_setup(&trip_path, edited(), None).is_ok());
+    }
+
+    #[test]
+    fn trip_setup_refuses_bad_input_and_leaves_the_trip_alone() {
+        let root = TempDir::new("setup-bad");
+        let trip_path = create_trip(&root.0, new_trip("Setup"), 1).unwrap();
+        let before = load_trip(&trip_path).unwrap();
+        let refused = |setup| {
+            matches!(
+                update_trip_setup(&trip_path, setup, None),
+                Err(TripError::Invalid { .. })
+            )
+        };
+
+        assert!(refused(new_trip("   ")));
+        assert!(refused(NewTrip {
+            end_date: "2026-01-11".to_string(),
+            ..new_trip("Backwards")
+        }));
+        assert!(refused(NewTrip {
+            start_date: "Jan 12".to_string(),
+            ..new_trip("Bad date")
+        }));
+        assert_eq!(load_trip(&trip_path).unwrap(), before);
+    }
+
+    #[test]
+    fn an_edit_keeps_a_lines_override_note_unless_its_category_changed() {
+        let line = |id: &str, category, note: Option<&str>| LineItem {
+            id: id.to_string(),
+            date: String::new(),
+            category,
+            description: String::new(),
+            base_cents: 3_500,
+            tax_cents: 0,
+            total_cents: 3_500,
+            payment_method: PaymentMethod::Personal,
+            notes: None,
+            override_note: note.map(String::from),
+        };
+        let mut receipt = ReceiptItem {
+            line_items: vec![
+                line(
+                    "kept",
+                    LineCategory::Valet,
+                    Some("Only parking at the hotel."),
+                ),
+                line(
+                    "moved",
+                    LineCategory::Valet,
+                    Some("Only parking at the hotel."),
+                ),
+            ],
+            ..ReceiptItem::default()
+        };
+        // What the line-item editor sends: it never carries a note, one line was
+        // recategorized, and a note typed onto a new line must not count.
+        let edited = ReceiptItem {
+            status: ReceiptStatus::Verified,
+            line_items: vec![
+                line("kept", LineCategory::Valet, None),
+                line("moved", LineCategory::Alcohol, None),
+                line(
+                    "new",
+                    LineCategory::Alcohol,
+                    Some("not from the flags panel"),
+                ),
+            ],
+            ..ReceiptItem::default()
+        };
+
+        apply_edits(&mut receipt, edited).unwrap();
+
+        let notes: Vec<_> = receipt
+            .line_items
+            .iter()
+            .map(|line| line.override_note.as_deref())
+            .collect();
+        // The reason was given for a valet charge; it does not follow the line to alcohol.
+        assert_eq!(notes, [Some("Only parking at the hotel."), None, None]);
+    }
+
+    #[test]
+    fn an_override_note_is_set_trimmed_on_one_line_and_a_blank_one_clears_it() {
+        let line = |id: &str| LineItem {
+            id: id.to_string(),
+            date: String::new(),
+            category: LineCategory::Valet,
+            description: String::new(),
+            base_cents: 3_500,
+            tax_cents: 0,
+            total_cents: 3_500,
+            payment_method: PaymentMethod::Personal,
+            notes: None,
+            override_note: None,
+        };
+        let mut receipt = ReceiptItem {
+            line_items: vec![line("a"), line("b")],
+            ..ReceiptItem::default()
+        };
+        let note_on = |receipt: &ReceiptItem, i: usize| receipt.line_items[i].override_note.clone();
+
+        let reason = Some("  Only parking at the hotel. ".to_string());
+        set_override_note(&mut receipt, "b", reason).unwrap();
+        assert_eq!(note_on(&receipt, 0), None);
+        assert_eq!(
+            note_on(&receipt, 1).as_deref(),
+            Some("Only parking at the hotel.")
+        );
+
+        set_override_note(&mut receipt, "b", Some("   ".to_string())).unwrap();
+        assert_eq!(note_on(&receipt, 1), None);
+
+        set_override_note(&mut receipt, "a", Some("Reason".to_string())).unwrap();
+        set_override_note(&mut receipt, "a", None).unwrap();
+        assert_eq!(note_on(&receipt, 0), None);
+
+        // A line that is gone is an error, not a silent success.
+        assert!(matches!(
+            set_override_note(&mut receipt, "gone", Some("Reason".to_string())),
+            Err(TripError::Invalid { .. })
+        ));
+    }
+
+    #[test]
+    fn only_a_folder_directly_inside_the_trips_folder_counts_as_a_trip() {
+        let root = Path::new("drive").join("Trips");
+
+        assert!(is_direct_child(&root, &root.join("Winter Course")));
+        assert!(!is_direct_child(&root, &root));
+        assert!(!is_direct_child(&root, &root.join("..")));
+        assert!(!is_direct_child(
+            &root,
+            &root.join("Winter Course").join("..")
+        ));
+        assert!(!is_direct_child(
+            &root,
+            &root.join("Winter Course").join("raw")
+        ));
+        assert!(!is_direct_child(
+            &root,
+            &Path::new("drive").join("Other").join("Winter Course")
+        ));
+    }
+
+    #[test]
+    fn a_receipt_file_counts_as_missing_only_when_it_is_known_to_be_gone() {
+        let root = TempDir::new("missing");
+        let trip_path = create_trip(&root.0, new_trip("Missing"), 1).unwrap();
+        fs::write(trip_path.join(RAW_DIR).join("taxi.pdf"), "pdf").unwrap();
+
+        assert!(!receipt_file_is_missing(&trip_path, "raw/taxi.pdf"));
+        assert!(receipt_file_is_missing(&trip_path, "raw/hotel.pdf"));
+        fs::remove_file(trip_path.join(RAW_DIR).join("taxi.pdf")).unwrap();
+        assert!(receipt_file_is_missing(&trip_path, "raw/taxi.pdf"));
+
+        // A path from a tampered trip.json is never looked up on disk or on a
+        // network share, so it is never reported as missing either.
+        for outside in [
+            "raw/../gone.pdf",
+            "../gone.pdf",
+            "gone.pdf",
+            "raw/sub/gone.pdf",
+            r"raw\gone.pdf",
+            r"\\server\share\gone.pdf",
+            "C:/gone.pdf",
+            "raw/",
+        ] {
+            assert!(!receipt_file_is_missing(&trip_path, outside), "{outside}");
+        }
+    }
+
+    #[test]
     fn receipt_file_refuses_anything_outside_raw() {
         let root = TempDir::new("traversal");
         let trip_path = create_trip(&root.0, new_trip("Paths"), 1).unwrap();
@@ -983,6 +1320,7 @@ mod tests {
             total_cents: 999_999,
             payment_method: PaymentMethod::Personal,
             notes: None,
+            override_note: None,
         };
         let edited = ReceiptItem {
             id: "someone-else".to_string(),
