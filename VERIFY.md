@@ -92,10 +92,10 @@ Rows 48 and 49: 2026-12-02, same machine. Row 48 is on `feat/jtr-ftr-engine`; ro
 |---|---|---|
 | 48 | The fix from the automated security review of the P0 #3 commit, and the JTR citations | [verified] `cargo test` exit 0 with 48 tests. The missing-file check now looks up only a plain file name inside `raw/`: a test with eight tampered paths (parent folders, a subfolder, a drive letter, a network share) failed first and passes now. [verified] The citations in the rules file were read in the owner's copy of the JTR dated 12/01/2026 (text extracted with `pdftotext`): 010301-A and B, 020209-D, 020303 Table 2-15, 020307-A and D, 020310 and Table 2-20. The file says where the owner's value differs from that text. The owner's FTR copy is the 2021 edition and was not used. |
 | 49 | The six checks with the rate lookup | [verified] `npm run lint`, `npm test` (49 tests) and `npm run build` exit 0; `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` (54 tests) exit 0. Six new Rust tests (five seen to fail first): the fiscal year starts on October 1; a lookup gives the start month's lodging rate and the meals rate in whole cents; a trip across months with different rates, or into the next fiscal year, is marked as varying; the standard rate is marked; an empty or broken answer is an error in plain words; only five digits count as a ZIP code. Two new frontend tests, both seen to fail first: "Look Up Rates" fills both caps and names the place, and a failed lookup says why and leaves the caps alone. No request was sent to GSA: the answer's shape comes from GSA's documentation, read on 2026-12-02. |
+| 50 | One live "Look Up Rates" in the real window (owner, `npm run tauri dev`, Windows 10, 2026-12-02, his own `GSA_API_KEY` in `.env`) | [verified] by the owner's screenshot, not by a script: ZIP code 28303 filled Daily Lodging Cap ($) with 129.00 and Daily M&IE Cap ($) with 68.00, under the note "Fayetteville, NC: lodging $129.00, M&IE $68.00, fiscal year 2027." This is the first request the app has sent to GSA, so the key name, the request and the reading of the answer all work for a place with its own rate. The figures were not compared with GSA's website. |
 
 ## Asserted
 
-- [asserted] **The GSA lookup works against the live service.** The request and the answer's shape follow GSA's documentation; no live request has been made, and the name of the key in `.env` (`GSA_API_KEY`) has not been checked against the owner's file.
 
 - [asserted] **The rule values match the regulations.** `src-tauri/rules/travel_rules.json` holds the owner's defaults from the P0 #3 brief, the same for JTR and FTR. No value has been checked line by line against the JTR. On 2026-12-02 the current FTR text for three of them was read on eCFR (41 CFR 301-11.20 for the 75% first and last day, 301-11.16 for lodging tax, 301-10.451 for collision damage waiver); the owner has not confirmed those readings and the file does not cite them. No source was found for the alcohol or valet rule.
 - [asserted] **Photos are sent correctly.** Row 37 proved the live API accepts the request for a PDF. A picture goes as an `image` block built the same way, but none has been sent live.
@@ -104,7 +104,7 @@ Rows 48 and 49: 2026-12-02, same machine. Row 48 is on `feat/jtr-ftr-engine`; ro
 
 ## Never Tested
 
-- A live GSA lookup, in tests or in the real window. Also unknown: what GSA returns for a ZIP code it does not know, and for one that maps to more than one rate area (the first is used).
+- What GSA returns for a ZIP code it does not know, and for one that maps to more than one rate area (the first is used). A lookup for a trip whose lodging rate changes by month has not been tried live.
 
 - `npm run tauri build` as a release with an installer. Row 39 built a debug copy without one; nothing has been installed.
 - The second machine: clone, install, build, run.
