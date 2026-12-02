@@ -1,10 +1,12 @@
+mod export;
 mod extract;
 mod per_diem;
 mod rules_engine;
 mod trip;
 
+use export::{ExportFormat, Exported};
 use per_diem::PerDiemLookup;
-use rules_engine::ComplianceReport;
+use rules_engine::{ComplianceReport, RulesFile};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,6 +33,8 @@ struct OpenTrip {
 struct Inner {
     open: Option<OpenTrip>,
     sessions: u64,
+    /// Where the last export was written, for "Open Exports Folder".
+    last_export_folder: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -141,12 +145,12 @@ fn get_trips_root(app: AppHandle) -> Result<RootStatus, TripError> {
 /// Opens the system folder picker over the app window. `None` if it is cancelled.
 // async so it runs off the main thread, where a blocking dialog would freeze the window.
 #[tauri::command]
-async fn pick_folder(window: WebviewWindow) -> Option<String> {
+async fn pick_folder(window: WebviewWindow, title: Option<String>) -> Option<String> {
     let folder = window
         .dialog()
         .file()
         .set_parent(&window)
-        .set_title("Choose your trips folder")
+        .set_title(title.unwrap_or_else(|| "Choose your trips folder".to_string()))
         .blocking_pick_folder()?;
     Some(folder.into_path().ok()?.to_string_lossy().into_owned())
 }
@@ -240,16 +244,68 @@ async fn evaluate_trip_compliance(
     trip_path: String,
 ) -> Result<ComplianceReport, TripError> {
     let path = trip_dir(&app, &trip_path)?;
+    Ok(checked_trip(&path)?.1)
+}
+
+/// The saved trip, the engine's check of it, and the rules the check used.
+fn checked_trip(path: &Path) -> Result<(TripWorkspace, ComplianceReport, RulesFile), TripError> {
     let rules = rules_engine::parse_rules(rules_engine::DEFAULT_RULES).map_err(invalid)?;
-    let (trip, _) = trip::load_trip(&path)?;
+    let (trip, _) = trip::load_trip(path)?;
     // The engine may not touch the disk, so the missing files are found here.
     let missing_files: Vec<String> = trip
         .receipts
         .iter()
-        .filter(|receipt| trip::receipt_file_is_missing(&path, &receipt.relative_path))
+        .filter(|receipt| trip::receipt_file_is_missing(path, &receipt.relative_path))
         .map(|receipt| receipt.id.clone())
         .collect();
-    Ok(rules_engine::evaluate(&trip, &rules, &missing_files))
+    let report = rules_engine::evaluate(&trip, &rules, &missing_files);
+    Ok((trip, report, rules))
+}
+
+/// Writes the DTS spreadsheet for the saved trip: an `.xlsx` file, a `.csv`
+/// file, or both. They go into the trip's `exports/` folder unless
+/// `output_path` names another folder. `export_date` is today on this PC as
+/// `YYYY-MM-DD`, for the file name; the window sends it because Rust's
+/// standard library only knows the date in UTC. The trip itself is not changed.
+// async so building the files and writing to a slow Drive folder happen off the main thread.
+#[tauri::command]
+async fn export_trip_spreadsheet(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trip_path: String,
+    format: ExportFormat,
+    output_path: Option<String>,
+    export_date: String,
+) -> Result<Exported, TripError> {
+    let path = trip_dir(&app, &trip_path)?;
+    let (trip, report, rules) = checked_trip(&path)?;
+    let sheets = export::build(&trip, &report, rules.for_ruleset(trip.ruleset));
+    let exported = export::save(
+        &path,
+        &trip.name,
+        &sheets,
+        format,
+        output_path.as_deref().map(Path::new),
+        &export_date,
+    )?;
+    lock(&state).last_export_folder = Some(PathBuf::from(&exported.folder));
+    Ok(exported)
+}
+
+/// Opens the folder the last export went to in File Explorer. It takes no path
+/// from the window, so it can only ever open a folder this app just wrote to.
+#[tauri::command]
+fn open_exports_folder(app: AppHandle, state: State<'_, AppState>) -> Result<(), TripError> {
+    let folder = lock(&state)
+        .last_export_folder
+        .clone()
+        .filter(|folder| folder.is_dir())
+        .ok_or_else(|| invalid("The exports folder was not found. Export again to make it."))?;
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|e| TripError::Io {
+            message: e.to_string(),
+        })
 }
 
 /// Looks up the lodging and M&IE rates for a ZIP code from GSA, for the trip
@@ -536,6 +592,8 @@ pub fn run() {
             update_trip_setup,
             lookup_per_diem,
             evaluate_trip_compliance,
+            export_trip_spreadsheet,
+            open_exports_folder,
             close_trip,
             reload_trip,
             save_trip,

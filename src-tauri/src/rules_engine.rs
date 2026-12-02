@@ -90,7 +90,7 @@ pub fn parse_rules(text: &str) -> Result<RulesFile, String> {
 }
 
 impl RulesFile {
-    fn for_ruleset(&self, ruleset: Ruleset) -> &Rules {
+    pub fn for_ruleset(&self, ruleset: Ruleset) -> &Rules {
         match ruleset {
             Ruleset::Jtr => &self.rulesets.jtr,
             Ruleset::Ftr => &self.rulesets.ftr,
@@ -144,6 +144,16 @@ pub struct SplitDisbursement {
     pub expected_mie_allowance_cents: i64,
 }
 
+/// What the engine decided about one line item. The export (`export.rs`) reads
+/// this, so it never has to match a flag back to a line or apply a rule itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineOutcome {
+    /// The line's total, or 0 when the rules leave it out of the reimbursable total.
+    pub reimbursable_cents: i64,
+    /// The message of every flag about this line, its receipt, or its lodging night.
+    pub notes: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComplianceReport {
     pub ruleset: Ruleset,
@@ -154,6 +164,10 @@ pub struct ComplianceReport {
     /// How many flags are a Flag or a Warning; Info notes are not counted.
     pub flag_count: usize,
     pub split: SplitDisbursement,
+    /// One entry per line item in the trip's own order: receipt by receipt, line
+    /// by line. Kept in Rust for the export; the window does not get it.
+    #[serde(skip)]
+    pub lines: Vec<LineOutcome>,
 }
 
 /// Checks one trip against its ruleset. `missing_files` holds the ids of the
@@ -219,7 +233,10 @@ pub fn evaluate(
     }
 
     let mut nights: Vec<Night> = Vec::new();
+    let mut lines: Vec<LineOutcome> = Vec::new();
     for receipt in &trip.receipts {
+        // A flag about the whole receipt is noted on each of its lines.
+        let mut receipt_note = None;
         if missing_files.contains(&receipt.id)
             && let Some(reasons) = receipt_required_for(receipt, rules)
         {
@@ -237,19 +254,25 @@ pub fn evaluate(
                     "Put the file back, or tick Missing receipt memo.",
                 )
             };
+            let message = format!(
+                "The file {} is missing from this trip's raw folder. A receipt is required for {reasons}. {what_next}",
+                receipt.original_filename
+            );
+            receipt_note = Some(message.clone());
             flags.push(ComplianceFlag {
                 code,
                 severity,
-                message: format!(
-                    "The file {} is missing from this trip's raw folder. A receipt is required for {reasons}. {what_next}",
-                    receipt.original_filename
-                ),
+                message,
                 receipt_id: Some(receipt.id.clone()),
                 line_item_id: None,
             });
         }
         for line in &receipt.line_items {
             let amount = line.total_cents;
+            let mut outcome = LineOutcome {
+                reimbursable_cents: amount,
+                notes: receipt_note.iter().cloned().collect(),
+            };
             split.total_claimed_cents = split.total_claimed_cents.saturating_add(amount);
             let note = line
                 .override_note
@@ -275,7 +298,8 @@ pub fn evaluate(
                     description => format!(" ({description})"),
                 };
                 let what = format!("{} of {}{described}", label(line.category), dollars(amount));
-                flags.push(if unallowable {
+                outcome.reimbursable_cents = 0;
+                let flag = if unallowable {
                     line_flag(
                         FlagCode::UnallowableCharge,
                         Severity::Flag,
@@ -291,7 +315,9 @@ pub fn evaluate(
                             "{what} is covered by the flat M&IE allowance, so it is left out of the reimbursable total. Allow it with a note only for a special circumstance."
                         ),
                     )
-                });
+                };
+                outcome.notes.push(flag.message.clone());
+                flags.push(flag);
             } else {
                 split.total_reimbursable_cents =
                     split.total_reimbursable_cents.saturating_add(amount);
@@ -301,7 +327,7 @@ pub fn evaluate(
                 };
                 *paid_by = paid_by.saturating_add(amount);
                 if let (true, Some(note)) = (unallowable || covered_by_mie, note) {
-                    flags.push(line_flag(
+                    let flag = line_flag(
                         FlagCode::UnallowableAllowed,
                         Severity::Info,
                         format!(
@@ -309,7 +335,9 @@ pub fn evaluate(
                             label(line.category),
                             dollars(amount)
                         ),
-                    ));
+                    );
+                    outcome.notes.push(flag.message.clone());
+                    flags.push(flag);
                 }
             }
 
@@ -322,15 +350,18 @@ pub fn evaluate(
                     Some(night) => {
                         night.base_cents = night.base_cents.saturating_add(line.base_cents);
                         night.line_id = None;
+                        night.charges.push(lines.len());
                     }
                     None => nights.push(Night {
                         date: &line.date,
                         base_cents: line.base_cents,
                         receipt_id: &receipt.id,
                         line_id: Some(&line.id),
+                        charges: vec![lines.len()],
                     }),
                 }
             }
+            lines.push(outcome);
         }
     }
 
@@ -376,13 +407,18 @@ pub fn evaluate(
                     ),
                 ),
             };
+            let message = format!(
+                "{which} is {} before tax, {how_far}",
+                dollars(night.base_cents)
+            );
+            // Noted on every charge of that night, whichever receipt each is on.
+            for &charge in &night.charges {
+                lines[charge].notes.push(message.clone());
+            }
             flags.push(ComplianceFlag {
                 code,
                 severity,
-                message: format!(
-                    "{which} is {} before tax, {how_far}",
-                    dollars(night.base_cents)
-                ),
+                message,
                 receipt_id: Some(night.receipt_id.to_string()),
                 line_item_id: night.line_id.map(str::to_string),
             });
@@ -400,6 +436,7 @@ pub fn evaluate(
             .count(),
         flags,
         split,
+        lines,
     }
 }
 
@@ -409,6 +446,8 @@ struct Night<'a> {
     base_cents: i64,
     receipt_id: &'a str,
     line_id: Option<&'a str>,
+    /// Where each charge of this night sits in the report's `lines`.
+    charges: Vec<usize>,
 }
 
 fn trip_flag(code: FlagCode, severity: Severity, message: String) -> ComplianceFlag {
@@ -501,7 +540,7 @@ fn mie_allowance(days: i64, cap_cents: i64, rules: &Rules) -> i64 {
 }
 
 /// A category as the line-item editor shows it.
-fn label(category: LineCategory) -> &'static str {
+pub fn label(category: LineCategory) -> &'static str {
     match category {
         LineCategory::Lodging => "Lodging",
         LineCategory::LodgingTax => "Lodging Tax",
@@ -523,14 +562,14 @@ fn label(category: LineCategory) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::trip::LineItem;
     use LineCategory::*;
     use PaymentMethod::{Gtcc, Personal};
 
     /// The owner's defaults, written out so each test shows the values it relies on.
-    fn rules() -> Rules {
+    pub(crate) fn rules() -> Rules {
         Rules {
             receipt_threshold_cents: 7_500,
             receipt_always_required_categories: vec![
@@ -550,7 +589,7 @@ mod tests {
         }
     }
 
-    fn for_both(rules: Rules) -> RulesFile {
+    pub(crate) fn for_both(rules: Rules) -> RulesFile {
         RulesFile {
             rulesets: Rulesets {
                 jtr: rules.clone(),
@@ -560,7 +599,7 @@ mod tests {
     }
 
     /// A JTR trip with a $120.00 lodging cap and a $50.00 M&IE cap.
-    fn trip(start: &str, end: &str, receipts: Vec<ReceiptItem>) -> TripWorkspace {
+    pub(crate) fn trip(start: &str, end: &str, receipts: Vec<ReceiptItem>) -> TripWorkspace {
         TripWorkspace {
             id: "trip-1".to_string(),
             name: "Test".to_string(),
@@ -575,11 +614,11 @@ mod tests {
         }
     }
 
-    fn week(receipts: Vec<ReceiptItem>) -> TripWorkspace {
+    pub(crate) fn week(receipts: Vec<ReceiptItem>) -> TripWorkspace {
         trip("2026-01-12", "2026-01-16", receipts)
     }
 
-    fn line(
+    pub(crate) fn line(
         id: &str,
         category: LineCategory,
         date: &str,
@@ -602,7 +641,7 @@ mod tests {
     }
 
     /// A Verified receipt, so the "not Verified yet" note stays out of the way.
-    fn receipt(id: &str, line_items: Vec<LineItem>) -> ReceiptItem {
+    pub(crate) fn receipt(id: &str, line_items: Vec<LineItem>) -> ReceiptItem {
         ReceiptItem {
             id: id.to_string(),
             original_filename: format!("{id}.pdf"),
@@ -1258,5 +1297,52 @@ mod tests {
         assert_eq!(json["flag_count"], 1);
         assert_eq!(json["split"]["total_non_reimbursable_cents"], 1_000);
         assert_eq!(json["split"]["expected_mie_allowance_cents"], 22_500);
+        // The per-line answers are for the export and stay in Rust.
+        assert!(json.get("lines").is_none());
+    }
+
+    #[test]
+    fn each_line_gets_its_own_answer_and_the_notes_that_are_about_it() {
+        // One folio: a night under the cap, a night of two charges that goes
+        // over it together, and a drink. Its file is missing. The taxi is fine.
+        let folio = receipt(
+            "hotel",
+            vec![
+                line("l1", Lodging, "2026-01-12", 10_000, 0, Gtcc),
+                line("l2", Lodging, "2026-01-13", 9_000, 0, Gtcc),
+                line("l3", Lodging, "2026-01-13", 9_000, 0, Gtcc),
+                line("l4", Alcohol, "2026-01-13", 900, 0, Gtcc),
+            ],
+        );
+        let taxi = receipt(
+            "taxi",
+            vec![line("l1", Transit, "2026-01-12", 1_200, 0, Personal)],
+        );
+
+        let report = evaluate(
+            &week(vec![folio, taxi]),
+            &for_both(rules()),
+            &["hotel".to_string()],
+        );
+
+        let missing = the_flag(&report, FlagCode::MissingReceipt).message.clone();
+        let over_cap = the_flag(&report, FlagCode::OverLodgingCap).message.clone();
+        let alcohol = the_flag(&report, FlagCode::UnallowableCharge)
+            .message
+            .clone();
+        let outcome = |reimbursable_cents, notes: &[&String]| LineOutcome {
+            reimbursable_cents,
+            notes: notes.iter().map(|note| note.to_string()).collect(),
+        };
+        assert_eq!(
+            report.lines,
+            vec![
+                outcome(10_000, &[&missing]),
+                outcome(9_000, &[&missing, &over_cap]),
+                outcome(9_000, &[&missing, &over_cap]),
+                outcome(0, &[&missing, &alcohol]),
+                outcome(1_200, &[]),
+            ]
+        );
     }
 }

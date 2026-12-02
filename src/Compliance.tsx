@@ -72,13 +72,13 @@ export function SummaryBar({
 }
 
 // DESIGN.md section 5: a flag is never color alone, so each severity has a glyph and words.
-const SEVERITIES: Record<Severity, { glyph: string; className: string }> = {
+export const SEVERITIES: Record<Severity, { glyph: string; className: string }> = {
   Flag: { glyph: "✕", className: "badge-unallowable" },
   Warning: { glyph: "⚠", className: "badge-needs-review" },
   Info: { glyph: "ℹ", className: "badge-pending" },
 };
 
-const TITLES: Record<FlagCode, string> = {
+export const TITLES: Record<FlagCode, string> = {
   UNALLOWABLE_CHARGE: "Unallowable Charge",
   UNALLOWABLE_ALLOWED: "Allowed by Override",
   COVERED_BY_MIE: "Covered by M&IE",
