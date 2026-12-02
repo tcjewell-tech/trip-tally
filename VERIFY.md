@@ -86,7 +86,16 @@ Row 47: three rule changes the owner asked for on 2026-12-02 after seeing rows 4
 |---|---|---|
 | 47 | The six checks after the three changes | [verified] `npm run lint`, `npm test` (47 tests) and `npm run build` exit 0; `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` (48 tests) exit 0. Five new tests, each seen to fail first. Rust: Meal and Room Service lines are "Covered by M&IE", left out of the reimbursable total and not counted as flags, a meal allowed with a note counts, and the M&IE allowance does not change; a night at exactly 200% of the cap keeps the plain flag, over 200% gets the second kind and over 300% the third, one flag per night; a missing receipt ticked for a memo becomes an Info reminder. Frontend: the "Missing receipt memo" tick box calls `set_missing_receipt_memo` and stays ticked on the reminder; the new flags have their own words and a meal offers "Allow with Note…". None of this was run in the real window: row 44 was not repeated. |
 
+Rows 48 and 49: 2026-12-02, same machine. Row 48 is on `feat/jtr-ftr-engine`; row 49 is the GSA rate lookup on `feat/per-diem-lookup`, which is built on top of it.
+
+| # | Check | Result |
+|---|---|---|
+| 48 | The fix from the automated security review of the P0 #3 commit, and the JTR citations | [verified] `cargo test` exit 0 with 48 tests. The missing-file check now looks up only a plain file name inside `raw/`: a test with eight tampered paths (parent folders, a subfolder, a drive letter, a network share) failed first and passes now. [verified] The citations in the rules file were read in the owner's copy of the JTR dated 12/01/2026 (text extracted with `pdftotext`): 010301-A and B, 020209-D, 020303 Table 2-15, 020307-A and D, 020310 and Table 2-20. The file says where the owner's value differs from that text. The owner's FTR copy is the 2021 edition and was not used. |
+| 49 | The six checks with the rate lookup | [verified] `npm run lint`, `npm test` (49 tests) and `npm run build` exit 0; `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` (54 tests) exit 0. Six new Rust tests (five seen to fail first): the fiscal year starts on October 1; a lookup gives the start month's lodging rate and the meals rate in whole cents; a trip across months with different rates, or into the next fiscal year, is marked as varying; the standard rate is marked; an empty or broken answer is an error in plain words; only five digits count as a ZIP code. Two new frontend tests, both seen to fail first: "Look Up Rates" fills both caps and names the place, and a failed lookup says why and leaves the caps alone. No request was sent to GSA: the answer's shape comes from GSA's documentation, read on 2026-12-02. |
+
 ## Asserted
+
+- [asserted] **The GSA lookup works against the live service.** The request and the answer's shape follow GSA's documentation; no live request has been made, and the name of the key in `.env` (`GSA_API_KEY`) has not been checked against the owner's file.
 
 - [asserted] **The rule values match the regulations.** `src-tauri/rules/travel_rules.json` holds the owner's defaults from the P0 #3 brief, the same for JTR and FTR. No value has been checked line by line against the JTR. On 2026-12-02 the current FTR text for three of them was read on eCFR (41 CFR 301-11.20 for the 75% first and last day, 301-11.16 for lodging tax, 301-10.451 for collision damage waiver); the owner has not confirmed those readings and the file does not cite them. No source was found for the alcohol or valet rule.
 - [asserted] **Photos are sent correctly.** Row 37 proved the live API accepts the request for a PDF. A picture goes as an `image` block built the same way, but none has been sent live.
@@ -94,6 +103,8 @@ Row 47: three rule changes the owner asked for on 2026-12-02 after seeing rows 4
 - [asserted] **Node 24.2 is the minimum for the bundler.** It uses `import.meta.main`. Only Node 26.13.0 was actually run.
 
 ## Never Tested
+
+- A live GSA lookup, in tests or in the real window. Also unknown: what GSA returns for a ZIP code it does not know, and for one that maps to more than one rate area (the first is used).
 
 - `npm run tauri build` as a release with an installer. Row 39 built a debug copy without one; nothing has been installed.
 - The second machine: clone, install, build, run.
@@ -117,6 +128,10 @@ Row 47: three rule changes the owner asked for on 2026-12-02 after seeing rows 4
 - The two P0 features that do not exist yet: `.xlsx` export, receipt bundler.
 
 ## Known gaps
+
+- "Look Up Rates" covers the lower 48 states and DC only. Alaska, Hawaii, US territories and foreign rates are not GSA's and are typed in by hand.
+- A trip has one Daily Lodging Cap. When GSA's lodging rate changes by month within a trip, the lookup fills in the first month's rate and says so; later nights are checked against that one cap.
+- The ZIP code typed for a lookup is not saved with the trip.
 
 - The compliance numbers are personal prep math, not a ruling. DTS and the approving official decide what is paid (the rules file says so in its `about` lines).
 - Meal and Room Service lines are treated as covered by the flat M&IE allowance (owner, 2026-12-02): left out of the reimbursable total unless allowed with a note. Room Service is in that list on the builder's reading that it is a meal; the owner named meals only. A meal paid on the GTCC is therefore not in GTCC Split, although the card still has to be paid.

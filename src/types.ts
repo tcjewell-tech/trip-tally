@@ -100,6 +100,18 @@ export interface TripSummary {
   default_payment_method: PaymentMethod;
 }
 
+/** GSA's rates for a ZIP code, as Rust read them (src-tauri/src/per_diem.rs). */
+export interface PerDiemLookup {
+  city: string;
+  county: string;
+  state: string;
+  fiscal_year: number;
+  lodging_cap_cents: number;
+  mie_cap_cents: number;
+  lodging_varies: boolean;
+  standard_rate: boolean;
+}
+
 // What Rust's rules engine returns (src-tauri/src/rules_engine.rs). The window
 // shows these numbers and messages as they are; it never works them out itself.
 

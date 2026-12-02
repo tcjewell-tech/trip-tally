@@ -1,7 +1,9 @@
 mod extract;
+mod per_diem;
 mod rules_engine;
 mod trip;
 
+use per_diem::PerDiemLookup;
 use rules_engine::ComplianceReport;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -248,6 +250,29 @@ async fn evaluate_trip_compliance(
         .map(|receipt| receipt.id.clone())
         .collect();
     Ok(rules_engine::evaluate(&trip, &rules, &missing_files))
+}
+
+/// Looks up the lodging and M&IE rates for a ZIP code from GSA, for the trip
+/// form to fill in. Lower 48 states and DC only. Nothing is saved.
+#[tauri::command]
+async fn lookup_per_diem(
+    zip: String,
+    start_date: String,
+    end_date: String,
+) -> Result<PerDiemLookup, TripError> {
+    let zip = zip.trim();
+    if !per_diem::is_zip(zip) {
+        return Err(invalid("Enter a 5-digit ZIP code."));
+    }
+    let year = per_diem::fiscal_year(&start_date)
+        .ok_or_else(|| invalid("Enter the trip's start date first."))?;
+    let api_key = extract::key_named("GSA_API_KEY").ok_or_else(|| TripError::MissingApiKey {
+        message: "No GSA API key was found. Add a line GSA_API_KEY=your key to the .env file in the project folder, then restart TripTally. You can still type the caps in by hand.".to_string(),
+    })?;
+    let body = per_diem::fetch(&api_key, zip, year)
+        .await
+        .map_err(invalid)?;
+    per_diem::lookup_from_response(&body, &start_date, &end_date).map_err(invalid)
 }
 
 #[tauri::command]
@@ -509,6 +534,7 @@ pub fn run() {
             create_trip,
             open_trip,
             update_trip_setup,
+            lookup_per_diem,
             evaluate_trip_compliance,
             close_trip,
             reload_trip,

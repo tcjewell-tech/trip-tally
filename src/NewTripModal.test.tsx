@@ -125,3 +125,52 @@ test("New Trip shows the backend's reason when the trip cannot be created", asyn
     "A trip folder with that name already exists.",
   );
 });
+
+test("Look Up Rates fills both caps from the ZIP code and says where the rates came from", async () => {
+  backend({
+    lookup_per_diem: {
+      city: "District of Columbia",
+      county: "Fairfax",
+      state: "VA",
+      fiscal_year: 2027,
+      lodging_cap_cents: 18800,
+      mie_cap_cents: 7900,
+      lodging_varies: true,
+      standard_rate: false,
+    },
+  });
+  render(<NewTripModal onClose={() => {}} onCreated={() => {}} />);
+  fill("Start Date", "2027-02-26");
+  fill("End Date", "2027-03-03");
+  fill("ZIP Code", " 20171 ");
+
+  fireEvent.click(screen.getByRole("button", { name: "Look Up Rates" }));
+
+  await waitFor(() => expect(screen.getByLabelText("Daily Lodging Cap ($)")).toHaveValue(188));
+  expect(screen.getByLabelText("Daily M&IE Cap ($)")).toHaveValue(79);
+  expect(invoke).toHaveBeenCalledWith("lookup_per_diem", {
+    zip: "20171",
+    startDate: "2027-02-26",
+    endDate: "2027-03-03",
+  });
+  const note = screen.getByRole("status");
+  expect(note).toHaveTextContent("District of Columbia, VA");
+  expect(note).toHaveTextContent("lodging $188.00, M&IE $79.00, fiscal year 2027");
+  // One cap cannot hold two monthly rates, so the form says so.
+  expect(note).toHaveTextContent("The lodging rate changes during this trip");
+});
+
+test("a failed lookup says why and leaves the caps alone", async () => {
+  vi.mocked(invoke).mockRejectedValue({
+    kind: "MissingApiKey",
+    message: "No GSA API key was found.",
+  });
+  render(<NewTripModal onClose={() => {}} onCreated={() => {}} />);
+  fill("Daily Lodging Cap ($)", "120");
+  fill("ZIP Code", "20171");
+
+  fireEvent.click(screen.getByRole("button", { name: "Look Up Rates" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("No GSA API key was found.");
+  expect(screen.getByLabelText("Daily Lodging Cap ($)")).toHaveValue(120);
+});
