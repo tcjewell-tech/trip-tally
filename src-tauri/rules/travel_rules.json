@@ -18,6 +18,19 @@
   },
   "rounding": "A share of a cents amount is rounded to the nearest cent, and exactly half a cent rounds up. Each reduced day is rounded on its own, then the days are added.",
   "categories": "Category names are the ones in the line-item editor: Lodging, LodgingTax, RentalCar, RentalCarTax, Airfare, Parking, Tolls, Fuel, Baggage, Transit, Meal, Alcohol, RoomService, Valet, LDW_CDW, Other.",
+  "citations": {
+    "about": "Where each JTR value was read, in the owner's copy of the JTR dated 12/01/2026. A citation is good only for that edition. The owner's FTR copy is the 2021 edition, whose section numbers were replaced on 2025-12-08, so no FTR paragraph is cited yet.",
+    "receipt_threshold_cents": "JTR 010301-A: an itemized receipt for each lodging expense regardless of amount, and any individual expenditure of $75 or more.",
+    "receipt_always_required_categories": "JTR 010301-A names lodging only. Rental car and airfare are the owner's additions; no paragraph found for them.",
+    "missing_receipt_memo": "JTR 010301-B: a lost receipt statement explaining the circumstances, with the same information as the lost receipt.",
+    "mie_first_last_day_multiplier": "JTR 020310 and Table 2-20: 75% of the M&IE rate on the day of departure and the day of return.",
+    "mie_single_day_multiplier": "Differs from the JTR. Table 2-20 gives no per diem for 12 hours or less and 75% for more than 12 but less than 24 hours. The owner keeps 1.0 because the app is meant for trips over 24 hours.",
+    "covered_by_mie_categories": "JTR 020301 (Daily Allowances): meals are paid through the M&IE rate. Not read line by line.",
+    "unallowable_categories": "LDW_CDW: JTR 020209-D, optional rental insurance is reimbursed only in foreign areas where the law requires it. Alcohol: the JTR excludes alcoholic beverages wherever actual meal costs are paid; no single general paragraph. Valet: the word does not appear in the JTR; parking fees are reimbursable when the AO approves them (020209), so this one is the owner's call.",
+    "lodging_cap_tier_3_percent": "JTR 020307-A: an AO may approve actual expense allowance (AEA) up to 300% of the locality per diem rate; 020307-D covers more than 300%, rare and outside the continental US.",
+    "lodging_cap_tier_2_percent": "No 200% level appears in the JTR text. The owner's value.",
+    "lodging_tax": "JTR 020303, Table 2-15, rules 12 and 13: reimbursable in the US and non-foreign areas, limited when lodging is over the rate without AEA; part of lodging in foreign areas. The app does not apply that limit."
+  },
   "rulesets": {
     "JTR": {
       "source": "Owner's defaults from the P0 #3 brief and his answers of 2026-12-02. Not yet checked line by line against the JTR.",

@@ -530,10 +530,21 @@ pub fn is_direct_child(root: &Path, path: &Path) -> bool {
     path.file_name().is_some() && path.parent() == Some(root)
 }
 
+/// The file name in a receipt's `raw/<name>` path, or `None` if the path is
+/// anything but a single name directly inside `raw/`.
+fn raw_file_name(relative_path: &str) -> Option<&str> {
+    let name = relative_path.strip_prefix("raw/")?;
+    let plain = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':']);
+    plain.then_some(name)
+}
+
 /// True only when the disk says the file is not there. If the folder cannot be
 /// read just now (Google Drive offline), the file is not called missing.
 pub fn receipt_file_is_missing(trip_path: &Path, relative_path: &str) -> bool {
-    matches!(trip_path.join(relative_path).try_exists(), Ok(false))
+    // Only a plain file name directly inside raw/ is ever looked up. Anything
+    // else (a tampered trip.json could name a network share) is not probed.
+    raw_file_name(relative_path)
+        .is_some_and(|name| matches!(trip_path.join(RAW_DIR).join(name).try_exists(), Ok(false)))
 }
 
 /// Writes the owner's reason for claiming an unallowable line, or clears it
@@ -574,10 +585,7 @@ pub fn line_total(base_cents: i64, tax_cents: i64) -> Option<i64> {
 /// `open_receipt`: Windows would run a program file instead of showing it.
 pub fn receipt_file(trip_path: &Path, relative_path: &str) -> Result<PathBuf, TripError> {
     let outside = || invalid("That file is not in this trip's raw folder.");
-    let name = relative_path.strip_prefix("raw/").ok_or_else(outside)?;
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
-        return Err(outside());
-    }
+    let name = raw_file_name(relative_path).ok_or_else(outside)?;
     if !is_receipt_file(name) {
         return Err(invalid(
             "That file is not a receipt type (PDF, JPG, PNG, WEBP or HEIC).",
@@ -1221,6 +1229,21 @@ mod tests {
         assert!(receipt_file_is_missing(&trip_path, "raw/hotel.pdf"));
         fs::remove_file(trip_path.join(RAW_DIR).join("taxi.pdf")).unwrap();
         assert!(receipt_file_is_missing(&trip_path, "raw/taxi.pdf"));
+
+        // A path from a tampered trip.json is never looked up on disk or on a
+        // network share, so it is never reported as missing either.
+        for outside in [
+            "raw/../gone.pdf",
+            "../gone.pdf",
+            "gone.pdf",
+            "raw/sub/gone.pdf",
+            r"raw\gone.pdf",
+            r"\\server\share\gone.pdf",
+            "C:/gone.pdf",
+            "raw/",
+        ] {
+            assert!(!receipt_file_is_missing(&trip_path, outside), "{outside}");
+        }
     }
 
     #[test]
