@@ -85,3 +85,10 @@ ADR-001 to ADR-004 record decisions the owner made before Phase 4. Their "Why" a
   - **Files.** The frontend gets receipt bytes only through `read_receipt_bytes`, which refuses any path that is not a file directly inside the open trip's `raw/` folder.
 - **Why:** ADR-003 already put Claude calls in Rust. Structured output and whole cents keep a model's answer from becoming a silently wrong number: a total that does not equal base plus tax is flagged on the line, and every parsed receipt lands in Needs Review for the owner to check.
 - **Consequences:** Each parse costs money on the owner's Anthropic account. A parse that fails for any reason is stored as `extraction_error` and the receipt can still be entered by hand. The request shape follows Anthropic's reference as of 2026-11 and has not been sent to the live API yet (`VERIFY.md`, Never Tested). Changing the model is a one-line edit, but a model that accepts different request options would need the request changed too.
+
+## ADR-011: Content security policy for the window
+
+- **Status:** Accepted (owner asked for it, 2026-12-01)
+- **Decision:** `src-tauri/tauri.conf.json` sets `default-src 'self'`, `connect-src ipc: http://ipc.localhost`, `img-src 'self' blob:` and `frame-src blob:`. No `devCsp` is set.
+- **Why:** The window shows receipt files, which come from outside the app. The policy lets the page load only the app's own files, talk only to the Rust backend, and show pictures and PDFs only from blob URLs the viewer made from a receipt. `blob:` is needed because that is how receipt bytes reach the viewer. Inline scripts and any other website are refused.
+- **Consequences:** A feature that loads something new in the window (a web font, a remote image, an inline script) will fail silently in a built app until the policy allows it, while still working in dev mode, where the policy is not enforced. Test such a feature in a built copy (`VERIFY.md` row 39 shows how).
