@@ -4,8 +4,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TripDashboard } from "./TripDashboard";
-import { backend, makeReceipt as receipt } from "./test-setup";
-import type { LoadedTrip, ReceiptItem } from "./types";
+import { backend, makeReceipt as receipt, makeReport } from "./test-setup";
+import type {
+  ComplianceFlag,
+  FlagCode,
+  LineItem,
+  LoadedTrip,
+  ReceiptItem,
+  Severity,
+} from "./types";
 
 const loadedTrip = (receipts: ReceiptItem[]): LoadedTrip => ({
   trip_path: "X:\\Trips\\Winter Course",
@@ -35,6 +42,31 @@ function renderDashboard(receipts: ReceiptItem[]) {
   render(<TripDashboard initial={initial} onBack={() => {}} />);
   return initial;
 }
+
+/** Calls of one backend command; the dashboard also runs its compliance check. */
+const callsOf = (command: string) =>
+  vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
+
+const line = (id: string, extra: Partial<LineItem> = {}): LineItem => ({
+  id,
+  date: "2026-01-12",
+  category: "Lodging",
+  description: "Room",
+  base_cents: 11000,
+  tax_cents: 0,
+  total_cents: 11000,
+  payment_method: "GTCC",
+  notes: null,
+  ...extra,
+});
+
+const flag = (
+  code: FlagCode,
+  severity: Severity,
+  message: string,
+  receipt_id: string | null = null,
+  line_item_id: string | null = null,
+): ComplianceFlag => ({ code, severity, message, receipt_id, line_item_id });
 
 test("Receipt Queue groups receipts by status, each with a worded badge", () => {
   renderDashboard([
@@ -165,14 +197,14 @@ test("Parse All Pending sends the pending receipts to Rust one at a time", async
 
   // The second receipt waits for the first to finish.
   expect(await screen.findByText(/Parsing receipt 1 of 2/)).toBeInTheDocument();
-  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(callsOf("extract_receipt")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Parse All Pending" })).toBeDisabled();
   act(() => release[0]());
   expect(await screen.findByText(/Parsing receipt 2 of 2/)).toBeInTheDocument();
   act(() => release[1]());
 
   await waitFor(() => expect(screen.queryByText(/Parsing receipt/)).not.toBeInTheDocument());
-  expect(vi.mocked(invoke).mock.calls).toEqual([
+  expect(callsOf("extract_receipt")).toEqual([
     ["extract_receipt", { tripPath: initial.trip_path, receiptId: "r-taxi.pdf" }],
     ["extract_receipt", { tripPath: initial.trip_path, receiptId: "r-hotel.pdf" }],
   ]);
@@ -188,6 +220,304 @@ test("a missing API key stops the run and says what to do", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Parse All Pending" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("No Anthropic API key was found");
-  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(callsOf("extract_receipt")).toHaveLength(1);
   expect(screen.queryByText(/Parsing receipt/)).not.toBeInTheDocument();
+});
+
+test("the summary bar shows the split, the M&IE allowance and the flag count in tabular figures", async () => {
+  backend({
+    evaluate_trip_compliance: makeReport({
+      flag_count: 2,
+      split: {
+        total_claimed_cents: 18932,
+        total_reimbursable_cents: 14433,
+        total_non_reimbursable_cents: 4499,
+        gtcc_reimbursement_cents: 12433,
+        personal_reimbursement_cents: 2000,
+        expected_mie_allowance_cents: 22500,
+      },
+    }),
+  });
+  const initial = renderDashboard([]);
+
+  const summary = within(screen.getByRole("region", { name: "Trip Summary" }));
+  for (const [label, figure] of [
+    ["Reimbursable", "$144.33"],
+    ["GTCC Split", "$124.33"],
+    ["Personal Split", "$20.00"],
+    ["M&IE Allowance", "$225.00"],
+    ["Compliance Flags", "⚠ 2"],
+  ]) {
+    const value = await summary.findByText(figure);
+    expect(value).toHaveClass("text-figure-lg");
+    expect(summary.getByText(label).parentElement).toContainElement(value);
+  }
+  expect(invoke).toHaveBeenCalledWith("evaluate_trip_compliance", {
+    tripPath: initial.trip_path,
+  });
+});
+
+test("the Compliance Flags panel words each flag, and Go to Receipt opens that receipt", async () => {
+  const hotel = receipt("hotel.pdf", "Verified", {
+    line_items: [line("room", { base_cents: 13000, total_cents: 13000 })],
+  });
+  const taxi = receipt("taxi.pdf", "Pending");
+  backend({
+    read_receipt_bytes: new ArrayBuffer(4),
+    evaluate_trip_compliance: makeReport({
+      flag_count: 2,
+      flags: [
+        flag("MISSING_RECEIPT", "Flag", "The file taxi.pdf is missing from this trip's raw folder.", taxi.id),
+        flag(
+          "OVER_LODGING_CAP",
+          "Warning",
+          "Lodging on 2026-01-12 is $130.00 before tax, $30.00 over the $100.00 Daily Lodging Cap.",
+          hotel.id,
+          "room",
+        ),
+        flag("UNVERIFIED_RECEIPTS", "Info", "1 of 2 receipts are not Verified yet."),
+      ],
+    }),
+  });
+  renderDashboard([hotel, taxi]);
+
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  const rows = panel.getAllByRole("listitem");
+  expect(rows).toHaveLength(3);
+  // The heading's count is the summary bar's count; Info notes are named apart.
+  expect(panel.getByText("Compliance Flags (2), 1 note")).toBeInTheDocument();
+  // Each severity has its own color, glyph and words (DESIGN.md section 5).
+  expect(within(rows[0]).getByText("Missing Receipt")).toHaveClass("badge-unallowable");
+  expect(rows[0]).toHaveTextContent("✕");
+  expect(within(rows[1]).getByText("Over Lodging Cap")).toHaveClass("badge-needs-review");
+  expect(rows[1]).toHaveTextContent("⚠");
+  expect(rows[1]).toHaveTextContent("$30.00 over the $100.00 Daily Lodging Cap.");
+  expect(within(rows[2]).getByText("Receipts Not Verified")).toHaveClass("badge-pending");
+  // A note about the whole trip has no receipt to jump to.
+  expect(within(rows[2]).queryByRole("button")).not.toBeInTheDocument();
+
+  fireEvent.click(within(rows[1]).getByRole("button", { name: "Go to Receipt" }));
+
+  const viewer = within(screen.getByRole("region", { name: "Receipt Viewer" }));
+  expect(viewer.getByRole("heading", { name: "hotel.pdf" })).toBeInTheDocument();
+});
+
+test("the Compliance Flags panel says so when there is nothing to check", async () => {
+  renderDashboard([]);
+
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  expect(panel.getByText("No compliance flags.")).toBeInTheDocument();
+  expect(panel.getByText("Compliance Flags (0)")).toBeInTheDocument();
+  const summary = within(screen.getByRole("region", { name: "Trip Summary" }));
+  expect(summary.getByText("✓ 0")).toBeInTheDocument();
+});
+
+test("switching the ruleset saves it and checks the trip again", async () => {
+  const initial = loadedTrip([]);
+  const asJtr: LoadedTrip = {
+    ...initial,
+    last_modified_ms: 2,
+    trip: { ...initial.trip, ruleset: "JTR" },
+  };
+  const report = (reimbursable: number) =>
+    makeReport({ split: { ...makeReport().split, total_reimbursable_cents: reimbursable } });
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "update_trip_setup") return asJtr;
+    if (command === "evaluate_trip_compliance")
+      return report(callsOf("evaluate_trip_compliance").length === 1 ? 10000 : 5000);
+    throw new Error(`unexpected command ${command}`);
+  });
+  render(<TripDashboard initial={initial} onBack={() => {}} />);
+  const ruleset = within(screen.getByRole("group", { name: "Ruleset" }));
+
+  expect(await screen.findByText("$100.00")).toBeInTheDocument();
+  expect(ruleset.getByRole("button", { name: "FTR" })).toHaveAttribute("aria-pressed", "true");
+
+  fireEvent.click(ruleset.getByRole("button", { name: "JTR" }));
+
+  // The numbers on screen are the second check's, made under the new ruleset.
+  expect(await screen.findByText("$50.00")).toBeInTheDocument();
+  expect(ruleset.getByRole("button", { name: "JTR" })).toHaveAttribute("aria-pressed", "true");
+  expect(ruleset.getByRole("button", { name: "FTR" })).toHaveAttribute("aria-pressed", "false");
+  expect(invoke).toHaveBeenCalledWith("update_trip_setup", {
+    tripPath: initial.trip_path,
+    tripConfig: {
+      name: "Winter Course",
+      start_date: "2026-01-12",
+      end_date: "2026-01-16",
+      location: "Test City",
+      ruleset: "JTR",
+      lodging_cap_cents: 10000,
+      mie_cap_cents: 5000,
+      default_payment_method: "GTCC",
+    },
+  });
+  expect(callsOf("evaluate_trip_compliance")).toHaveLength(2);
+});
+
+test("Trip Settings on the dashboard saves new caps and shows the saved trip", async () => {
+  const initial = loadedTrip([]);
+  const saved: LoadedTrip = {
+    ...initial,
+    last_modified_ms: 2,
+    trip: { ...initial.trip, name: "Winter Course II", lodging_cap_cents: 15000, mie_cap_cents: 6025 },
+  };
+  backend({ update_trip_setup: saved });
+  render(<TripDashboard initial={initial} onBack={() => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Trip Settings" }));
+  expect(screen.getByRole("heading", { name: "Trip Settings" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Daily Lodging Cap ($)")).toHaveValue(100);
+  fireEvent.change(screen.getByLabelText("Trip Name"), { target: { value: "Winter Course II" } });
+  fireEvent.change(screen.getByLabelText("Daily Lodging Cap ($)"), { target: { value: "150" } });
+  fireEvent.change(screen.getByLabelText("Daily M&IE Cap ($)"), { target: { value: "60.25" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  expect(await screen.findByRole("heading", { name: "Winter Course II" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Trip Settings" })).not.toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("update_trip_setup", {
+    tripPath: initial.trip_path,
+    tripConfig: {
+      name: "Winter Course II",
+      start_date: "2026-01-12",
+      end_date: "2026-01-16",
+      location: "Test City",
+      ruleset: "FTR",
+      lodging_cap_cents: 15000,
+      mie_cap_cents: 6025,
+      default_payment_method: "GTCC",
+    },
+  });
+  // The saved trip is checked again.
+  await waitFor(() => expect(callsOf("evaluate_trip_compliance")).toHaveLength(2));
+});
+
+test("Allow with Note saves the reason on that line, and Remove Override clears it", async () => {
+  const room = line("room");
+  const wine = line("wine", {
+    category: "Alcohol",
+    description: "Wine",
+    base_cents: 1450,
+    total_cents: 1450,
+  });
+  const hotel = receipt("hotel.pdf", "Verified", { line_items: [room, wine] });
+  const allowed = { ...hotel, line_items: [room, { ...wine, override_note: "Client dinner, approved." }] };
+  // What Rust answers: the first check flags the wine, later ones see the override.
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "set_line_override") return loadedTrip([allowed]);
+    if (command === "evaluate_trip_compliance")
+      return callsOf("evaluate_trip_compliance").length === 1
+        ? makeReport({
+            flag_count: 1,
+            flags: [flag("UNALLOWABLE_CHARGE", "Flag", "Alcohol of $14.50 (Wine) is not reimbursable.", hotel.id, "wine")],
+          })
+        : makeReport({
+            flags: [flag("UNALLOWABLE_ALLOWED", "Info", "Alcohol of $14.50 is counted as reimbursable.", hotel.id, "wine")],
+          });
+    throw new Error(`unexpected command ${command}`);
+  });
+  const initial = renderDashboard([hotel]);
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+
+  fireEvent.click(panel.getByRole("button", { name: "Allow with Note…" }));
+  // A reason is required: an override with no note is not offered.
+  expect(panel.getByRole("button", { name: "Save Override" })).toBeDisabled();
+  fireEvent.change(panel.getByLabelText("Reason for allowing this charge"), {
+    target: { value: " Client dinner, approved. " },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Save Override" }));
+
+  fireEvent.click(await panel.findByRole("button", { name: "Remove Override" }));
+
+  // Only the note is sent, for that one line: the rest of the receipt is not rewritten.
+  const target = { tripPath: initial.trip_path, receiptId: hotel.id, lineItemId: "wine" };
+  await waitFor(() => expect(callsOf("set_line_override")).toHaveLength(2));
+  expect(callsOf("set_line_override").map(([, args]) => args)).toEqual([
+    { ...target, note: "Client dinner, approved." },
+    { ...target, note: null },
+  ]);
+  expect(callsOf("save_receipt_edits")).toHaveLength(0);
+});
+
+test("a check that fails clears the totals instead of leaving old ones on screen", async () => {
+  const initial = loadedTrip([]);
+  const asJtr: LoadedTrip = {
+    ...initial,
+    last_modified_ms: 2,
+    trip: { ...initial.trip, ruleset: "JTR" },
+  };
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "update_trip_setup") return asJtr;
+    if (command === "evaluate_trip_compliance") {
+      if (callsOf("evaluate_trip_compliance").length > 1)
+        throw { kind: "Io", message: "trip.json could not be read." };
+      return makeReport({ split: { ...makeReport().split, total_reimbursable_cents: 10000 } });
+    }
+    throw new Error(`unexpected command ${command}`);
+  });
+  render(<TripDashboard initial={initial} onBack={() => {}} />);
+  expect(await screen.findByText("$100.00")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "JTR" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("trip.json could not be read.");
+  // $100.00 was worked out under FTR; it must not sit beside a JTR trip.
+  expect(screen.queryByText("$100.00")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Compliance Flags" })).not.toBeInTheDocument();
+});
+
+test("a missing receipt has a Missing receipt memo tick box, and ticking it tells Rust", async () => {
+  const taxi = receipt("taxi.pdf", "Verified");
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "set_missing_receipt_memo")
+      return loadedTrip([{ ...taxi, missing_receipt_memo: true }]);
+    if (command === "evaluate_trip_compliance")
+      return callsOf("evaluate_trip_compliance").length === 1
+        ? makeReport({
+            flag_count: 1,
+            flags: [flag("MISSING_RECEIPT", "Flag", "The file taxi.pdf is missing.", taxi.id)],
+          })
+        : makeReport({
+            flags: [flag("MISSING_RECEIPT_MEMO", "Info", "Write the memo for taxi.pdf.", taxi.id)],
+          });
+    throw new Error(`unexpected command ${command}`);
+  });
+  const initial = renderDashboard([taxi]);
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  const box = panel.getByRole("checkbox", { name: "Missing receipt memo" });
+  expect(box).not.toBeChecked();
+
+  fireEvent.click(box);
+
+  // The flag becomes a reminder, and the box stays there, ticked, to take it back.
+  expect(await panel.findByText("Missing Receipt Memo")).toHaveClass("badge-pending");
+  expect(panel.getByRole("checkbox", { name: "Missing receipt memo" })).toBeChecked();
+  expect(invoke).toHaveBeenCalledWith("set_missing_receipt_memo", {
+    tripPath: initial.trip_path,
+    receiptId: taxi.id,
+    memo: true,
+  });
+});
+
+test("meals and nights far over the cap have their own words, and a meal can be allowed with a note", async () => {
+  const hotel = receipt("hotel.pdf", "Verified", { line_items: [line("dinner", { category: "Meal" })] });
+  backend({
+    evaluate_trip_compliance: makeReport({
+      flag_count: 2,
+      flags: [
+        flag("OVER_LODGING_CAP_TIER_3", "Flag", "More than 300% of the cap.", hotel.id),
+        flag("OVER_LODGING_CAP_TIER_2", "Flag", "More than 200% of the cap.", hotel.id),
+        flag("COVERED_BY_MIE", "Info", "Meal of $20.00 is covered by M&IE.", hotel.id, "dinner"),
+      ],
+    }),
+  });
+  renderDashboard([hotel]);
+
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  const rows = panel.getAllByRole("listitem");
+  expect(within(rows[0]).getByText("Lodging Over 300% Tier")).toHaveClass("badge-unallowable");
+  expect(within(rows[1]).getByText("Lodging Over 200% Tier")).toHaveClass("badge-unallowable");
+  expect(within(rows[2]).getByText("Covered by M&IE")).toHaveClass("badge-pending");
+  expect(within(rows[2]).getByRole("button", { name: "Allow with Note…" })).toBeInTheDocument();
+  expect(within(rows[0]).queryByRole("button", { name: "Allow with Note…" })).not.toBeInTheDocument();
 });

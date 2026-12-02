@@ -1,6 +1,8 @@
 mod extract;
+mod rules_engine;
 mod trip;
 
+use rules_engine::ComplianceReport;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -120,6 +122,15 @@ fn no_open_trip() -> TripError {
     invalid("No trip is open.")
 }
 
+/// A trip folder directly inside the trips folder: the only place the frontend may point at.
+fn trip_dir(app: &AppHandle, trip_path: &str) -> Result<PathBuf, TripError> {
+    let path = PathBuf::from(trip_path);
+    if !trip::is_direct_child(&require_root(app)?, &path) {
+        return Err(invalid("That trip is not in the trips folder."));
+    }
+    Ok(path)
+}
+
 #[tauri::command]
 fn get_trips_root(app: AppHandle) -> Result<RootStatus, TripError> {
     Ok(root_status(trips_root(&app)?))
@@ -175,10 +186,7 @@ fn open_trip(
     state: State<'_, AppState>,
     trip_path: String,
 ) -> Result<LoadedTrip, TripError> {
-    let path = PathBuf::from(trip_path);
-    if path.parent() != Some(require_root(&app)?.as_path()) {
-        return Err(invalid("That trip is not in the trips folder."));
-    }
+    let path = trip_dir(&app, &trip_path)?;
     let (trip, last_modified_ms) = trip::load_trip(&path)?;
 
     let mut inner = lock(&state);
@@ -195,6 +203,51 @@ fn open_trip(
 
     std::thread::spawn(move || watch(app, session));
     Ok(result)
+}
+
+/// Saves the Trip Settings form: for the open trip, or from Trips Home for one
+/// that is not open. Either way a change synced from the other PC is not overwritten.
+#[tauri::command]
+fn update_trip_setup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trip_path: String,
+    trip_config: NewTrip,
+) -> Result<LoadedTrip, TripError> {
+    let path = trip_dir(&app, &trip_path)?;
+    let mut inner = lock(&state);
+    let mut open = inner.open.as_mut().filter(|open| open.path == path);
+    let expected_ms = open.as_ref().map(|open| open.last_modified_ms);
+    let (trip, last_modified_ms) = trip::update_trip_setup(&path, trip_config, expected_ms)?;
+    if let Some(open) = open.as_mut() {
+        open.last_modified_ms = last_modified_ms;
+    }
+    Ok(LoadedTrip {
+        trip_path,
+        trip,
+        last_modified_ms,
+    })
+}
+
+/// Checks the saved trip against its ruleset: compliance flags, split
+/// disbursement and the M&IE allowance. Nothing is written.
+// async so looking for each receipt file on a slow Drive folder happens off the main thread.
+#[tauri::command]
+async fn evaluate_trip_compliance(
+    app: AppHandle,
+    trip_path: String,
+) -> Result<ComplianceReport, TripError> {
+    let path = trip_dir(&app, &trip_path)?;
+    let rules = rules_engine::parse_rules(rules_engine::DEFAULT_RULES).map_err(invalid)?;
+    let (trip, _) = trip::load_trip(&path)?;
+    // The engine may not touch the disk, so the missing files are found here.
+    let missing_files: Vec<String> = trip
+        .receipts
+        .iter()
+        .filter(|receipt| trip::receipt_file_is_missing(&path, &receipt.relative_path))
+        .map(|receipt| receipt.id.clone())
+        .collect();
+    Ok(rules_engine::evaluate(&trip, &rules, &missing_files))
 }
 
 #[tauri::command]
@@ -327,6 +380,49 @@ fn save_receipt_edits(
     Ok(loaded(open, trip))
 }
 
+/// Writes or clears the owner's reason for claiming one unallowable line. Only
+/// that line's note changes, so unsaved work in the line-item editor is not touched.
+#[tauri::command]
+fn set_line_override(
+    state: State<'_, AppState>,
+    trip_path: String,
+    receipt_id: String,
+    line_item_id: String,
+    note: Option<String>,
+) -> Result<LoadedTrip, TripError> {
+    let mut inner = lock(&state);
+    let open = open_at(&mut inner, &trip_path)?;
+    let trip = trip::update_receipt(
+        &open.path,
+        &mut open.last_modified_ms,
+        &receipt_id,
+        |receipt, _| trip::set_override_note(receipt, &line_item_id, note),
+    )?;
+    Ok(loaded(open, trip))
+}
+
+/// Records that a memo will stand in for a receipt whose file is gone, or takes that back.
+#[tauri::command]
+fn set_missing_receipt_memo(
+    state: State<'_, AppState>,
+    trip_path: String,
+    receipt_id: String,
+    memo: bool,
+) -> Result<LoadedTrip, TripError> {
+    let mut inner = lock(&state);
+    let open = open_at(&mut inner, &trip_path)?;
+    let trip = trip::update_receipt(
+        &open.path,
+        &mut open.last_modified_ms,
+        &receipt_id,
+        |receipt, _| {
+            receipt.missing_receipt_memo = memo;
+            Ok(())
+        },
+    )?;
+    Ok(loaded(open, trip))
+}
+
 /// A receipt's file in the open trip. `receipt_file` keeps it inside `raw/`.
 fn open_receipt_file(
     state: &State<'_, AppState>,
@@ -412,6 +508,8 @@ pub fn run() {
             list_trips,
             create_trip,
             open_trip,
+            update_trip_setup,
+            evaluate_trip_compliance,
             close_trip,
             reload_trip,
             save_trip,
@@ -419,6 +517,8 @@ pub fn run() {
             ingest_receipt_files,
             extract_receipt,
             save_receipt_edits,
+            set_line_override,
+            set_missing_receipt_memo,
             read_receipt_bytes,
             open_receipt,
         ])

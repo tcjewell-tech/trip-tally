@@ -15,6 +15,8 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
   const [rootInput, setRootInput] = useState("");
   const [editingRoot, setEditingRoot] = useState(false);
   const [showNewTrip, setShowNewTrip] = useState(false);
+  /** The trip whose "Trip Settings" form is open. */
+  const [settingsFor, setSettingsFor] = useState<TripSummary | null>(null);
 
   const fail = useCallback((e: unknown) => setError(errorMessage(e)), []);
 
@@ -156,8 +158,8 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
               <p>No trips yet.</p>
             ) : (
               <ul>
-                {trips.map((trip) => (
-                  <li key={trip.trip_path}>
+                {trips.map((trip, index) => (
+                  <li key={trip.trip_path} className="row">
                     <button
                       type="button"
                       className="list-row"
@@ -169,7 +171,9 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
                           .catch(fail)
                       }
                     >
-                      <span className="grow">{trip.name}</span>
+                      <span id={`trip-name-${index}`} className="grow">
+                        {trip.name}
+                      </span>
                       <span className="text-figure">
                         {trip.start_date} to {trip.end_date}
                       </span>
@@ -178,6 +182,15 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
                         {trip.receipt_count}{" "}
                         {trip.receipt_count === 1 ? "receipt" : "receipts"}
                       </span>
+                    </button>
+                    {/* Every row's button reads "Trip Settings"; the description says whose. */}
+                    <button
+                      type="button"
+                      className="btn btn-ghost fixed"
+                      aria-describedby={`trip-name-${index}`}
+                      onClick={() => setSettingsFor(trip)}
+                    >
+                      Trip Settings
                     </button>
                   </li>
                 ))}
@@ -193,6 +206,28 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
           onCreated={() => {
             setShowNewTrip(false);
             applyRoot(root);
+          }}
+        />
+      )}
+      {settingsFor && root && (
+        <NewTripModal
+          onClose={() => setSettingsFor(null)}
+          editing={{
+            tripPath: settingsFor.trip_path,
+            trip: {
+              name: settingsFor.name,
+              start_date: settingsFor.start_date,
+              end_date: settingsFor.end_date,
+              location: settingsFor.location,
+              ruleset: settingsFor.ruleset,
+              lodging_cap_cents: settingsFor.lodging_cap_cents,
+              mie_cap_cents: settingsFor.mie_cap_cents,
+              default_payment_method: settingsFor.default_payment_method,
+            },
+            onSaved: () => {
+              setSettingsFor(null);
+              applyRoot(root);
+            },
           }}
         />
       )}

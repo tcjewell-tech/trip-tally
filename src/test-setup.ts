@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import type { ReceiptItem, ReceiptStatus } from "./types";
+import type { ComplianceReport, ReceiptItem, ReceiptStatus } from "./types";
 
 // There is no Tauri runtime in tests: backend commands, backend events, and
 // file drops all go through these mocks.
@@ -44,13 +44,42 @@ export function makeReceipt(
   };
 }
 
-/** Answers each backend command from a table. An unlisted command fails the test. */
+/** A compliance report as Rust sends it: no flags and zero totals unless `extra` says so. */
+export function makeReport(extra: Partial<ComplianceReport> = {}): ComplianceReport {
+  return {
+    ruleset: "JTR",
+    travel_days: 5,
+    flags: [],
+    flag_count: 0,
+    split: {
+      total_claimed_cents: 0,
+      total_reimbursable_cents: 0,
+      total_non_reimbursable_cents: 0,
+      gtcc_reimbursement_cents: 0,
+      personal_reimbursement_cents: 0,
+      expected_mie_allowance_cents: 0,
+    },
+    ...extra,
+  };
+}
+
+/**
+ * Answers each backend command from a table. An unlisted command fails the
+ * test, except the compliance check every Trip Dashboard runs when it opens.
+ */
 export function backend(answers: Record<string, unknown>) {
+  const table: Record<string, unknown> = {
+    evaluate_trip_compliance: makeReport(),
+    ...answers,
+  };
   vi.mocked(invoke).mockImplementation(async (command) => {
-    if (!(command in answers)) throw new Error(`unexpected command ${command}`);
-    return answers[command];
+    if (!(command in table)) throw new Error(`unexpected command ${command}`);
+    return table[command];
   });
 }
+
+// A mock keeps its answers between tests, so each test starts from the bare table.
+beforeEach(() => backend({}));
 
 afterEach(() => {
   cleanup();

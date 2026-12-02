@@ -2,13 +2,18 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { FlagsPanel, SummaryBar } from "./Compliance";
 import { LineItemEditor } from "./LineItemEditor";
+import { NewTripModal } from "./NewTripModal";
 import { ReceiptQueue } from "./ReceiptQueue";
 import { ReceiptViewer } from "./ReceiptViewer";
 import {
   errorMessage,
   isSyncConflict,
+  type ComplianceFlag,
+  type ComplianceReport,
   type LoadedTrip,
+  type NewTrip,
   type SyncConflict,
 } from "./types";
 
@@ -27,11 +32,68 @@ export function TripDashboard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** Which receipt of a parse run is at Claude now; null when nothing is. */
   const [parsing, setParsing] = useState<{ done: number; total: number } | null>(null);
+  /** Rust's check of the saved trip; null until the first one comes back. */
+  const [report, setReport] = useState<ComplianceReport | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const { trip } = loaded;
   const selected = trip.receipts.find((r) => r.id === selectedId);
+  const setup: NewTrip = {
+    name: trip.name,
+    start_date: trip.start_date,
+    end_date: trip.end_date,
+    location: trip.location,
+    ruleset: trip.ruleset,
+    lodging_cap_cents: trip.lodging_cap_cents,
+    mie_cap_cents: trip.mie_cap_cents,
+    default_payment_method: trip.default_payment_method,
+  };
 
   const fail = (e: unknown) =>
     isSyncConflict(e) ? setConflict(e) : setError(errorMessage(e));
+  const showSaved = (saved: LoadedTrip) => {
+    setLoaded(saved);
+    setError(null);
+  };
+
+  // Every saved change (a parse, an edit, new settings, a new receipt) is checked
+  // again by Rust. The window never works out a total or a flag itself.
+  useEffect(() => {
+    let stale = false;
+    invoke<ComplianceReport>("evaluate_trip_compliance", { tripPath: loaded.trip_path })
+      .then((latest) => {
+        if (!stale) setReport(latest);
+      })
+      .catch((e) => {
+        if (stale) return;
+        // Totals from before this change would describe a trip that is no longer the saved one.
+        setReport(null);
+        fail(e);
+      });
+    return () => {
+      stale = true;
+    };
+    // fail only calls state setters, so the first render's copy stays valid.
+  }, [loaded]);
+
+  function saveSetup(tripConfig: NewTrip) {
+    invoke<LoadedTrip>("update_trip_setup", { tripPath: loaded.trip_path, tripConfig })
+      .then(showSaved)
+      .catch(fail);
+  }
+
+  /** Writes or clears the owner's reason on the line a flag is about. */
+  // Rust changes that one note and nothing else, so edits not yet saved in the
+  // line-item editor stay as they are; a line that is gone comes back as an error.
+  function setOverride(flag: ComplianceFlag, note: string | null) {
+    invoke<LoadedTrip>("set_line_override", {
+      tripPath: loaded.trip_path,
+      receiptId: flag.receipt_id,
+      lineItemId: flag.line_item_id,
+      note,
+    })
+      .then(showSaved)
+      .catch(fail);
+  }
 
   useEffect(() => {
     const subscriptions = [
@@ -125,7 +187,13 @@ export function TripDashboard({
         <span className="text-figure">
           {trip.start_date} to {trip.end_date}
         </span>
-        <span className="badge badge-ruleset">{trip.ruleset}</span>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowSettings(true)}
+        >
+          Trip Settings
+        </button>
         <span
           role="status"
           className={conflict ? "sync-status sync-conflict" : "sync-status"}
@@ -133,6 +201,11 @@ export function TripDashboard({
           {conflict ? "⚠ Sync conflict" : "✓ In sync"}
         </span>
       </header>
+      <SummaryBar
+        ruleset={trip.ruleset}
+        report={report}
+        onSwitch={(ruleset) => saveSetup({ ...setup, ruleset })}
+      />
 
       {conflict && (
         <div role="alert" className="banner banner-warning row">
@@ -157,6 +230,23 @@ export function TripDashboard({
         <p role="status" className="banner banner-info">
           {notice}
         </p>
+      )}
+      {report && (
+        <FlagsPanel
+          flags={report.flags}
+          flagCount={report.flag_count}
+          onGoToReceipt={setSelectedId}
+          onOverride={setOverride}
+          onMemo={(receiptId, memo) =>
+            void invoke<LoadedTrip>("set_missing_receipt_memo", {
+              tripPath: loaded.trip_path,
+              receiptId,
+              memo,
+            })
+              .then(showSaved)
+              .catch(fail)
+          }
+        />
       )}
 
       <div className="panes">
@@ -192,6 +282,19 @@ export function TripDashboard({
           </main>
         )}
       </div>
+      {showSettings && (
+        <NewTripModal
+          onClose={() => setShowSettings(false)}
+          editing={{
+            tripPath: loaded.trip_path,
+            trip: setup,
+            onSaved: (saved) => {
+              showSaved(saved);
+              setShowSettings(false);
+            },
+          }}
+        />
+      )}
     </div>
   );
 }

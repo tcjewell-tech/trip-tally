@@ -48,6 +48,8 @@ export interface LineItem {
   total_cents: number;
   payment_method: PaymentMethod;
   notes: string | null;
+  /** The owner's reason for claiming a line the rules mark unallowable. */
+  override_note?: string | null;
 }
 export type ReceiptStatus = "Pending" | "Parsing" | "NeedsReview" | "Verified";
 
@@ -66,6 +68,8 @@ export interface ReceiptItem {
   default_payment_method: PaymentMethod | null;
   line_items: LineItem[];
   extraction_error: string | null;
+  /** The owner ticked "Missing receipt memo" for a receipt whose file is gone. */
+  missing_receipt_memo?: boolean;
 }
 
 export interface TripWorkspace {
@@ -90,6 +94,53 @@ export interface TripSummary {
   end_date: string;
   ruleset: Ruleset;
   receipt_count: number;
+  location: string;
+  lodging_cap_cents: number;
+  mie_cap_cents: number;
+  default_payment_method: PaymentMethod;
+}
+
+// What Rust's rules engine returns (src-tauri/src/rules_engine.rs). The window
+// shows these numbers and messages as they are; it never works them out itself.
+
+export type Severity = "Info" | "Warning" | "Flag";
+export type FlagCode =
+  | "UNALLOWABLE_CHARGE"
+  | "UNALLOWABLE_ALLOWED"
+  | "COVERED_BY_MIE"
+  | "OVER_LODGING_CAP"
+  | "OVER_LODGING_CAP_TIER_2"
+  | "OVER_LODGING_CAP_TIER_3"
+  | "MISSING_RECEIPT"
+  | "MISSING_RECEIPT_MEMO"
+  | "UNVERIFIED_RECEIPTS"
+  | "SINGLE_DAY_TRIP"
+  | "TRIP_DATES_INVALID";
+
+export interface ComplianceFlag {
+  code: FlagCode;
+  severity: Severity;
+  message: string;
+  receipt_id: string | null;
+  line_item_id: string | null;
+}
+
+export interface SplitDisbursement {
+  total_claimed_cents: number;
+  total_reimbursable_cents: number;
+  total_non_reimbursable_cents: number;
+  gtcc_reimbursement_cents: number;
+  personal_reimbursement_cents: number;
+  expected_mie_allowance_cents: number;
+}
+
+export interface ComplianceReport {
+  ruleset: Ruleset;
+  travel_days: number;
+  flags: ComplianceFlag[];
+  /** Flags and Warnings; Info notes are not counted. */
+  flag_count: number;
+  split: SplitDisbursement;
 }
 
 export interface LoadedTrip {

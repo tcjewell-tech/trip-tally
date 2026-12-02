@@ -74,14 +74,19 @@ export function LineItemEditor({
 }) {
   // The draft restarts when what Rust has stored for this receipt changes (a
   // save, a parse, another receipt), not when an unrelated receipt arrives.
-  const stored = JSON.stringify([
-    receipt.id,
-    receipt.merchant,
-    receipt.receipt_date,
-    receipt.default_payment_method,
-    receipt.line_items,
-    receipt.extraction_error,
-  ]);
+  // An override note is written from the Compliance Flags panel and kept by
+  // Rust; it is not shown or sent here, so it must not restart the draft either.
+  const stored = JSON.stringify(
+    [
+      receipt.id,
+      receipt.merchant,
+      receipt.receipt_date,
+      receipt.default_payment_method,
+      receipt.line_items,
+      receipt.extraction_error,
+    ],
+    (key, value) => (key === "override_note" ? undefined : value),
+  );
   const [seen, setSeen] = useState(stored);
   const [draft, setDraft] = useState(() => draftOf(receipt, tripDefault));
   const [problem, setProblem] = useState<string | null>(null);

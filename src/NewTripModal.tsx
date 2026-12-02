@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { centsToDollars } from "./money";
 import {
   errorMessage,
+  isSyncConflict,
+  type LoadedTrip,
   type NewTrip,
   type PaymentMethod,
   type Ruleset,
 } from "./types";
+
+/** The trip "Trip Settings" is editing. Without one, the form creates a new trip. */
+export interface TripEdit {
+  tripPath: string;
+  trip: NewTrip;
+  onSaved: (loaded: LoadedTrip) => void;
+}
 
 const EMPTY = {
   name: "",
@@ -37,14 +47,29 @@ function validate(values: typeof EMPTY): Errors {
 export function NewTripModal({
   onClose,
   onCreated,
+  editing,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated?: () => void;
+  editing?: TripEdit;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [values, setValues] = useState(EMPTY);
-  const [ruleset, setRuleset] = useState<Ruleset>("JTR");
-  const [payment, setPayment] = useState<PaymentMethod>("GTCC");
+  const [values, setValues] = useState(() =>
+    editing
+      ? {
+          name: editing.trip.name,
+          start_date: editing.trip.start_date,
+          end_date: editing.trip.end_date,
+          location: editing.trip.location,
+          lodging_cap: centsToDollars(editing.trip.lodging_cap_cents),
+          mie_cap: centsToDollars(editing.trip.mie_cap_cents),
+        }
+      : EMPTY,
+  );
+  const [ruleset, setRuleset] = useState<Ruleset>(editing?.trip.ruleset ?? "JTR");
+  const [payment, setPayment] = useState<PaymentMethod>(
+    editing?.trip.default_payment_method ?? "GTCC",
+  );
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -71,9 +96,19 @@ export function NewTripModal({
       mie_cap_cents: Math.round(Number(values.mie_cap) * 100),
       default_payment_method: payment,
     };
-    invoke("create_trip", { newTrip })
-      .then(onCreated)
-      .catch((e) => setFailure(errorMessage(e)));
+    const saving = editing
+      ? invoke<LoadedTrip>("update_trip_setup", {
+          tripPath: editing.tripPath,
+          tripConfig: newTrip,
+        }).then(editing.onSaved)
+      : invoke("create_trip", { newTrip }).then(onCreated);
+    saving.catch((e) =>
+      setFailure(
+        isSyncConflict(e)
+          ? "This trip was changed outside this window, so nothing was saved. Cancel, choose Reload Latest, then try again."
+          : errorMessage(e),
+      ),
+    );
   }
 
   const field = (name: Field, label: string, type = "text") => (
@@ -103,12 +138,12 @@ export function NewTripModal({
     <dialog
       ref={dialog}
       className="modal"
-      aria-labelledby="new-trip-title"
+      aria-labelledby="trip-form-title"
       onClose={onClose}
     >
       <form className="form" noValidate onSubmit={submit}>
-        <h2 id="new-trip-title" className="text-page-title">
-          New Trip
+        <h2 id="trip-form-title" className="text-page-title">
+          {editing ? "Trip Settings" : "New Trip"}
         </h2>
         {failure && (
           <p role="alert" className="banner banner-danger">
@@ -157,7 +192,7 @@ export function NewTripModal({
             Cancel
           </button>
           <button type="submit" className="btn btn-primary">
-            Create Trip
+            {editing ? "Save Changes" : "Create Trip"}
           </button>
         </div>
       </form>
