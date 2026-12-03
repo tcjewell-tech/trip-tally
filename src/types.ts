@@ -164,6 +164,26 @@ export interface Exported {
   files: string[];
 }
 
+/** What a receipt bundle did (src-tauri/src/bundle.rs). */
+export interface BundleReport {
+  /** Full path of the trip's dts-upload folder. */
+  output_dir: string;
+  bundled_files: {
+    /** The file's name in raw/. */
+    source_file: string;
+    /** Its name in the bundle folder. */
+    bundled_file: string;
+    amount_cents: number;
+    status: ReceiptStatus;
+  }[];
+  /** Receipts meant for the bundle that had no file to copy. */
+  skipped_missing_file: { source_file: string; reason: string }[];
+  /** Receipts that are not Verified, or that have an open compliance flag. */
+  unverified_warnings: { source_file: string; status: ReceiptStatus; message: string }[];
+  /** Receipt files already in the folder that this bundle did not use. */
+  other_files: string[];
+}
+
 export interface LoadedTrip {
   trip_path: string;
   trip: TripWorkspace;

@@ -1,9 +1,11 @@
+mod bundle;
 mod export;
 mod extract;
 mod per_diem;
 mod rules_engine;
 mod trip;
 
+use bundle::BundleReport;
 use export::{ExportFormat, Exported};
 use per_diem::PerDiemLookup;
 use rules_engine::{ComplianceReport, RulesFile};
@@ -308,6 +310,38 @@ fn open_exports_folder(app: AppHandle, state: State<'_, AppState>) -> Result<(),
         })
 }
 
+/// Copies the saved trip's receipts into its `dts-upload/` folder under
+/// upload-ready names. Verified receipts always go in; the rest only with
+/// `include_unverified`. Nothing in `raw/` and nothing in `trip.json` changes.
+// async so copying on a slow Drive folder happens off the main thread.
+#[tauri::command]
+async fn build_receipt_bundle(
+    app: AppHandle,
+    trip_path: String,
+    include_unverified: bool,
+) -> Result<BundleReport, TripError> {
+    let path = trip_dir(&app, &trip_path)?;
+    let (trip, report, _) = checked_trip(&path)?;
+    bundle::write(&path, bundle::plan(&trip, &report, include_unverified))
+}
+
+/// Opens a trip's `dts-upload/` folder in File Explorer. The window names the
+/// trip, never the folder, so this can only open that one folder of a real trip.
+#[tauri::command]
+fn open_bundle_folder(app: AppHandle, trip_path: String) -> Result<(), TripError> {
+    let folder = trip_dir(&app, &trip_path)?.join(bundle::BUNDLE_DIR);
+    if !folder.is_dir() {
+        return Err(invalid(
+            "The dts-upload folder was not found. Build the bundle again to make it.",
+        ));
+    }
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|e| TripError::Io {
+            message: e.to_string(),
+        })
+}
+
 /// Looks up the lodging and M&IE rates for a ZIP code from GSA, for the trip
 /// form to fill in. Lower 48 states and DC only. Nothing is saved.
 #[tauri::command]
@@ -594,6 +628,8 @@ pub fn run() {
             evaluate_trip_compliance,
             export_trip_spreadsheet,
             open_exports_folder,
+            build_receipt_bundle,
+            open_bundle_folder,
             close_trip,
             reload_trip,
             save_trip,

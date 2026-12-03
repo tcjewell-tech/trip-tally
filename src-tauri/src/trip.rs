@@ -235,7 +235,7 @@ fn modified_ms(path: &Path) -> io::Result<u64> {
         .map_or(0, |d| d.as_millis() as u64))
 }
 
-fn is_receipt_file(name: &str) -> bool {
+pub fn is_receipt_file(name: &str) -> bool {
     Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())

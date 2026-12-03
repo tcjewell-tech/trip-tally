@@ -95,7 +95,7 @@ fn text(value: &str) -> Cell {
 }
 
 /// A status as the Receipt Queue words it.
-fn status_label(status: ReceiptStatus) -> &'static str {
+pub fn status_label(status: ReceiptStatus) -> &'static str {
     match status {
         ReceiptStatus::Pending => "Pending",
         ReceiptStatus::Parsing => "Parsing",
