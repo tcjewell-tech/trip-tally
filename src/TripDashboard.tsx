@@ -203,6 +203,14 @@ export function TripDashboard({
         >
           Export DTS Sheet
         </button>
+        {/* The same window: its pre-flight check comes before any file is copied. */}
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowExport(true)}
+        >
+          Build Receipt Bundle
+        </button>
         <span
           role="status"
           className={conflict ? "sync-status sync-conflict" : "sync-status"}

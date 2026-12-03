@@ -544,3 +544,16 @@ test("Export DTS Sheet in the top bar opens Export & Bundle for this trip", asyn
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+test("Build Receipt Bundle in the top bar opens Export & Bundle for this trip", async () => {
+  renderDashboard([receipt("hotel.pdf", "Verified"), receipt("taxi.pdf", "Pending")]);
+  await screen.findByText("✓ 0");
+
+  fireEvent.click(screen.getByRole("button", { name: "Build Receipt Bundle" }));
+
+  // The pre-flight check comes first: nothing is copied until the button in the window is pressed.
+  const modal = within(screen.getByRole("dialog", { name: "Export & Bundle" }));
+  expect(modal.getByRole("region", { name: "Pre-Flight Check" })).toHaveTextContent("1 of 2");
+  expect(modal.getByRole("button", { name: "Build Receipt Bundle" })).toBeEnabled();
+  expect(vi.mocked(invoke).mock.calls.some(([name]) => name === "build_receipt_bundle")).toBe(false);
+});
