@@ -1,4 +1,4 @@
-/* App layout and shared pieces. Tokens only: see src/theme/tokens.css. */
+/* App layout and shared pieces, in the File Copy look. Tokens only: see src/theme/tokens.css. */
 
 h1,
 h2,
@@ -56,10 +56,32 @@ fieldset {
   border-radius: var(--radius);
 }
 
+/* What is in a folder lies on manila: the trips on Trips Home, as the receipts do in the queue.
+   The rule runs under the whole row, the row's "Trip Settings" button included. */
+.card-manila {
+  background: var(--color-manila);
+}
+
+.card-manila li {
+  border-bottom: var(--hairline) solid var(--rule-on-color);
+}
+
+.card-manila .list-row {
+  border-bottom: 0;
+}
+
+/* The trips folder's own line on the desk: its label, its path, and "Change". */
+.folder-line {
+  gap: var(--space-md);
+  padding-bottom: var(--space-md);
+  border-bottom: var(--hairline) solid var(--color-border);
+}
+
 /* Banners: errors, warnings, and notices. Each one carries words, not color alone. */
 
 .banner {
   padding: var(--space-sm) var(--space-md);
+  border: var(--hairline) solid var(--banner-outline);
   border-radius: var(--radius);
 }
 
@@ -83,49 +105,105 @@ fieldset {
   color: var(--color-success);
 }
 
-/* Badges. Status badges are pills (DESIGN.md section 7); the ruleset badge is not a status. */
+/* A list on a slip: one ruled line per row, in the slip's own ink, so wrapped rows do not run together. */
+.banner li + li {
+  margin-top: var(--space-xs);
+  padding-top: var(--space-xs);
+  border-top: var(--hairline) solid var(--banner-outline);
+}
+
+/*
+ * Stamps (DESIGN.md section 5). A status is an outlined box in its ink, never a
+ * fill, and the outline alone says which status: double, dashed, dotted, heavy.
+ */
 
 .badge {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-pill);
-  font: var(--type-caption);
+  padding: var(--hairline) var(--space-sm);
+  border: var(--stamp-line) solid;
+  border-radius: var(--radius);
+  font: var(--type-label);
   font-feature-settings: var(--font-features);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
   white-space: nowrap;
+  transform: rotate(var(--stamp-tilt));
 }
 
 .badge-pending {
-  background: var(--color-surface-subtle);
+  border-style: dotted;
   color: var(--color-text-secondary);
 }
 
 .badge-parsing {
-  background: var(--color-accent-subtle);
-  color: var(--badge-parsing-text);
+  color: var(--color-accent);
 }
 
 .badge-needs-review {
-  background: var(--color-warning-bg);
+  border-style: dashed;
   color: var(--color-warning);
 }
 
 .badge-verified {
-  background: var(--color-success-bg);
+  border: var(--stamp-line-double) double;
   color: var(--color-success);
 }
 
-/* DESIGN.md section 5, "Unallowable Item": the red pill for a compliance flag. */
 .badge-unallowable {
-  background: var(--color-danger-bg);
+  border-width: var(--stamp-line-heavy);
   color: var(--color-danger);
 }
 
+/* The ruleset on a trip row is not a status: a plain box, set straight. */
 .badge-ruleset {
-  border-radius: var(--radius);
-  background: var(--color-accent-subtle);
+  border: var(--hairline) solid var(--color-border);
   color: var(--color-text-primary);
+  transform: none;
+}
+
+/* The open receipt's status, stamped large in the Receipt Viewer's header. */
+.stamp-lg {
+  flex: none;
+  padding: var(--space-xs) var(--space-md);
+  border-width: var(--stamp-line-heavy);
+  font: var(--type-stamp-lg);
+  font-feature-settings: var(--font-features);
+  letter-spacing: var(--tracking-label);
+  transform: rotate(var(--stamp-tilt-lg));
+}
+
+.stamp-lg.badge-verified {
+  border-width: calc(2 * var(--stamp-line-double));
+}
+
+/* The stamp lands once when a receipt's status is shown, unless motion is turned down. */
+@keyframes stamp-press {
+  from {
+    transform: rotate(var(--stamp-tilt-lg)) scale(var(--stamp-press-from));
+  }
+}
+
+/* The Parsing stamp's glyph turns while Claude works. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.badge-parsing [aria-hidden] {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stamp-lg {
+    animation: stamp-press var(--stamp-press);
+  }
+
+  .badge-parsing [aria-hidden] {
+    animation: spin 1s linear infinite;
+  }
 }
 
 /* Forms */
@@ -147,15 +225,16 @@ fieldset {
   gap: var(--space-xs);
 }
 
+/* Everything in a field is typed onto the form, so it is set in the typewriter face. */
 .input {
   box-sizing: border-box;
   width: 100%;
   padding: var(--space-sm);
   background: var(--color-surface);
   color: var(--color-text-primary);
-  border: var(--hairline) solid var(--color-border);
+  border: var(--hairline) solid var(--field-box);
   border-radius: var(--radius);
-  font: var(--type-body);
+  font: var(--type-typed);
   font-feature-settings: var(--font-features);
 }
 
@@ -166,6 +245,28 @@ fieldset {
 
 .input[aria-invalid="true"] {
   border-color: var(--color-danger);
+}
+
+/* A pick from a printed list is not typed: a dropdown keeps the app's own face, which is also narrower. */
+select.input {
+  font: var(--type-body);
+  font-feature-settings: var(--font-features);
+}
+
+/* A form block: the label is printed inside the box, top left, and the value is typed under it. */
+.block {
+  position: relative;
+}
+
+.block > .text-label {
+  position: absolute;
+  top: var(--space-xs);
+  left: var(--space-sm);
+  pointer-events: none;
+}
+
+.block > .input {
+  padding-top: calc(var(--space-lg) + var(--space-xs));
 }
 
 .field-error {
@@ -184,6 +285,38 @@ fieldset {
   border-radius: var(--radius);
 }
 
+.modal::backdrop {
+  background: var(--color-overlay);
+}
+
+/* A window taller than the screen scrolls inside itself: its title and buttons stay in view. */
+.modal[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2 * var(--space-xl));
+  overflow: hidden;
+}
+
+.modal-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-height: 0;
+}
+
+/* The padding leaves room for a focus ring, which a scrolling box would otherwise clip. */
+.modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  margin: calc(-1 * var(--space-xs));
+  padding: var(--space-xs);
+}
+
+/* One scrolling area is enough: inside a window the lists grow and the window's body scrolls. */
+.modal-body .flags-list {
+  max-height: none;
+}
+
 /* Rows in the trips list and the receipt queue */
 
 .list-row {
@@ -195,7 +328,7 @@ fieldset {
   padding: var(--space-sm) var(--space-md);
   background: transparent;
   border: 0;
-  border-bottom: var(--hairline) solid var(--color-border-subtle);
+  border-bottom: var(--hairline) solid var(--rule-on-color);
   color: inherit;
   font: var(--type-body);
   font-feature-settings: var(--font-features);
@@ -207,8 +340,17 @@ fieldset {
   background: var(--color-surface-subtle);
 }
 
+/* On the manila a hovered row lightens toward the paper it will become. */
+.rail .list-row:hover,
+.card-manila .list-row:hover {
+  background: var(--rail-row-hover);
+}
+
+/* The receipt in hand: a white sheet pulled from the folder, outlined in ink. */
 .list-row[aria-current="true"] {
-  background: var(--color-accent-subtle);
+  background: var(--color-surface);
+  outline: var(--hairline) solid var(--color-text-primary);
+  outline-offset: calc(-1 * var(--hairline));
 }
 
 .list-row:focus-visible {
@@ -216,7 +358,63 @@ fieldset {
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
-/* Trips Home */
+/* The band: the ink header across the top of every screen. */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-xl);
+  background: var(--color-band);
+  color: var(--color-band-text);
+}
+
+.topbar .text-figure {
+  color: var(--color-band-text-muted);
+}
+
+.topbar .btn-secondary {
+  background: transparent;
+  border-color: var(--band-outline);
+  color: var(--color-band-text);
+}
+
+.topbar .btn-ghost {
+  color: var(--color-band-text-muted);
+}
+
+.topbar .btn-secondary:hover,
+.topbar .btn-ghost:hover {
+  background: var(--band-hover);
+}
+
+/* On the ink the primary button turns over: paper with ink text. */
+.topbar .btn-primary {
+  background: var(--color-band-text);
+  color: var(--color-band);
+}
+
+.topbar .btn-primary:hover {
+  background: var(--color-band-text-muted);
+}
+
+.topbar .btn:focus-visible {
+  outline-color: var(--color-band-text);
+}
+
+/* Said in a glyph and words; the conflict banner under the band carries the weight. */
+.sync-status {
+  margin-left: auto;
+  color: var(--color-band-text-muted);
+  font: var(--type-caption);
+  font-feature-settings: var(--font-features);
+}
+
+.sync-conflict {
+  color: var(--color-band-text);
+}
+
+/* Trips Home: the band, then panels on the desk. */
 
 .home {
   box-sizing: border-box;
@@ -224,10 +422,15 @@ fieldset {
   display: grid;
   align-content: start;
   gap: var(--space-lg);
-  padding: var(--space-xl);
+  padding-bottom: var(--space-xl);
 }
 
-/* Trip Dashboard: top bar, then the receipt queue beside the workspace, each scrolling on its own. */
+/* The band runs edge to edge, and a window keeps the margins that center it. */
+.home > :not(.topbar, dialog) {
+  margin-inline: var(--space-xl);
+}
+
+/* Trip Dashboard: the band, the summary, then the queue beside the workspace, each scrolling on its own. */
 
 .dashboard {
   box-sizing: border-box;
@@ -238,26 +441,6 @@ fieldset {
 
 .dashboard > .banner {
   margin: var(--space-md) var(--space-xl) 0;
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-xl);
-  background: var(--color-surface);
-  border-bottom: var(--hairline) solid var(--color-border);
-}
-
-.sync-status {
-  margin-left: auto;
-  color: var(--color-success);
-  font: var(--type-caption);
-  font-feature-settings: var(--font-features);
-}
-
-.sync-conflict {
-  color: var(--color-warning);
 }
 
 /* Summary bar: the ruleset switch, then the totals Rust worked out. */
@@ -274,7 +457,7 @@ fieldset {
 .segmented {
   display: inline-flex;
   overflow: hidden;
-  border: var(--hairline) solid var(--color-border);
+  border: var(--hairline) solid var(--field-box);
   border-radius: var(--radius);
 }
 
@@ -318,6 +501,51 @@ fieldset {
   color: var(--color-success);
 }
 
+/* Two colored copies of one form: canary is the card's, pink is the traveler's. */
+.split {
+  display: grid;
+}
+
+.split .kpis {
+  gap: 0;
+}
+
+.copy-canary,
+.copy-pink {
+  padding: var(--space-xs) var(--space-md);
+}
+
+.copy-canary {
+  background: var(--color-copy-canary);
+}
+
+.copy-pink {
+  background: var(--color-copy-pink);
+}
+
+.copy-canary .text-label,
+.copy-pink .text-label {
+  color: var(--color-text-primary);
+}
+
+/* Drawn to the ratio of the two amounts. Solid is the card; hatched is the traveler, so it reads without color. */
+.split-bar {
+  display: flex;
+  height: var(--space-xs);
+}
+
+.split-bar span {
+  background: var(--color-text-primary);
+}
+
+.split-bar span + span {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-text-primary) 0 var(--hairline),
+    transparent var(--hairline) var(--space-xs)
+  );
+}
+
 /* Compliance Flags: a list that scrolls on its own so the panes below keep their room. */
 
 .flags-panel {
@@ -330,41 +558,61 @@ fieldset {
   cursor: pointer;
 }
 
+/* One set of columns for every row: stamp, message, "Go to Receipt", then the row's own action.
+   A row without an action leaves its column empty, so each button keeps its place down the list. */
 .flags-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--space-sm);
+  align-content: start;
   max-height: 20vh;
   margin-top: var(--space-sm);
   overflow-y: auto;
 }
 
 .flag-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: var(--space-sm);
+  row-gap: var(--space-sm);
   padding: var(--space-xs) 0;
   border-top: var(--hairline) solid var(--color-border-subtle);
 }
 
+.flag-row > .badge {
+  justify-self: start;
+}
+
+.flag-go {
+  grid-column: 3;
+}
+
+.flag-act {
+  grid-column: 4;
+}
+
 .flag-note {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   align-items: end;
 }
 
-/* Queue, then the receipt beside its line items. */
+/* Queue, then the receipt beside its line items. The queue never gets narrower than its heading beside its button. */
 .panes {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 2fr 2fr;
+  grid-template-columns: minmax(22em, 1fr) 2fr 2fr;
 }
 
+/* The Receipt Queue is the manila folder. */
 .rail {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
   min-height: 0;
   padding: var(--space-lg);
-  background: var(--color-surface);
+  background: var(--color-manila);
   border-right: var(--hairline) solid var(--color-border);
 }
 
@@ -378,8 +626,8 @@ fieldset {
 }
 
 .dropzone {
-  padding: var(--space-xl) var(--space-lg);
-  border: var(--hairline) dashed var(--color-border);
+  padding: var(--space-lg);
+  border: var(--hairline) dashed var(--field-box);
   border-radius: var(--radius);
   color: var(--color-text-secondary);
   text-align: center;
@@ -387,7 +635,7 @@ fieldset {
 
 .dropzone-active {
   border-color: var(--color-accent);
-  background: var(--color-accent-subtle);
+  background: var(--color-surface);
   color: var(--color-text-primary);
 }
 
@@ -398,19 +646,12 @@ fieldset {
   padding: var(--space-xl);
 }
 
-.details {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-sm) var(--space-lg);
-  align-items: center;
-}
-
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-/* For a table header that sighted users get from the column's content. */
+/* For a table header that sighted users get from the column's content, and a label a screen reader needs. */
 .visually-hidden {
   position: absolute;
   width: var(--hairline);
@@ -420,24 +661,7 @@ fieldset {
   white-space: nowrap;
 }
 
-/* The Parsing badge's glyph turns while Claude works, unless motion is turned down. */
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.badge-parsing [aria-hidden] {
-  display: inline-block;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .badge-parsing [aria-hidden] {
-    animation: spin 1s linear infinite;
-  }
-}
-
-/* Receipt Viewer */
+/* Receipt Viewer: the receipt lies on the desk. */
 
 .viewer {
   display: flex;
@@ -450,11 +674,35 @@ fieldset {
   margin: var(--space-md) var(--space-lg) 0;
 }
 
+/* Two rows: the file name with its stamp at the right, then the tools from the left.
+   The padding and the gap between the rows leave room for the stamp's tilt. */
 .viewer-toolbar {
   flex-wrap: wrap;
-  padding: var(--space-sm) var(--space-lg);
+  /* The stamp is a little larger while it lands; it must not reach over the next pane. */
+  overflow: hidden;
+  row-gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
   background: var(--color-surface);
   border-bottom: var(--hairline) solid var(--color-border);
+}
+
+/* A long name gives way to the stamp; its title holds the whole name. */
+.viewer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-tools {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+}
+
+/* Four small tools sit closer together, so the row fits the pane at the minimum window. */
+.viewer-tools .btn-ghost {
+  padding-inline: var(--space-sm);
 }
 
 .viewer-viewport {
@@ -482,52 +730,89 @@ fieldset {
   display: block;
 }
 
-/* Itemized Line-Item Editor */
+/* Itemized Line-Item Editor: the fields scroll, the buttons under them stay in view. */
 
 .editor {
-  display: grid;
-  align-content: start;
-  gap: var(--space-md);
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-lg);
   background: var(--color-surface);
   border-left: var(--hairline) solid var(--color-border);
 }
 
-.table-scroll {
-  overflow-x: auto;
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--space-md);
+  padding: var(--space-lg);
 }
 
+.editor-actions {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-top: var(--hairline) solid var(--color-border);
+}
+
+/* Two rows per line item on fixed columns, so the table stays inside the pane at any width. */
 .line-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+
+/* Shares of the pane, sized so each field shows its whole value at the 1280-pixel minimum window.
+   A line's first row is date, description, total; its second is category, base, tax, card. */
+.line-table .col-date {
+  width: 27%;
+}
+
+.line-table .col-amount {
+  width: 17%;
+}
+
+.line-table .col-card {
+  width: 21%;
+}
+
+.line-table .col-delete {
+  width: 6%;
+}
+
+/* A hairline between line items, none between a line item's own two rows. */
+.line-table tbody {
+  border-top: var(--hairline) solid var(--color-border-subtle);
+}
+
+/* The column heads are printed on the form; a double rule closes them, as on a ledger sheet. */
+.line-table thead {
+  border-bottom: var(--stamp-line-double) double var(--color-border);
 }
 
 .line-table th {
   padding: var(--space-xs);
   color: var(--color-text-secondary);
-  font: var(--type-caption);
+  font: var(--type-label);
   font-feature-settings: var(--font-features);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
   text-align: left;
   white-space: nowrap;
 }
 
 .line-table td {
   padding: var(--space-xs);
-  border-top: var(--hairline) solid var(--color-border-subtle);
 }
 
-.line-table .input {
+.line-table .input,
+.line-table .btn {
   padding: var(--space-xs);
 }
 
 .line-table .amount {
   text-align: right;
-}
-
-/* A select sized to its cell hides its value; let it keep its own width and the table scroll. */
-.line-table select {
-  width: auto;
 }

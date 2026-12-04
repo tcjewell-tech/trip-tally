@@ -55,6 +55,8 @@ function renderModal(
 
 afterEach(() => {
   vi.useRealTimers();
+  // One test stands in for the browser's scrollIntoView; the rest run without it, as the test DOM does.
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
 });
 
 test("the pre-flight check counts Verified receipts and lists the flags that are still open", () => {
@@ -473,6 +475,51 @@ test("while a bundle is being built the button says so, and nothing else can be 
   expect(modal.getByRole("button", { name: "Build Receipt Bundle" })).toBeEnabled();
   expect(modal.getByRole("button", { name: "Build Receipt Bundle" })).toHaveFocus();
   expect(modal.getByRole("button", { name: "Export DTS Sheet" })).toBeEnabled();
+});
+
+test.each([
+  { job: "export", button: "Export DTS Sheet", label: "Exporting…", result: { folder: EXPORTS, files: [XLSX] }, shown: XLSX },
+  { job: "bundle", button: "Build Receipt Bundle", label: "Bundling…", result: bundleReport(), shown: BUNDLE },
+])(
+  "a running $job is announced to a screen reader, then its result takes the label's place",
+  async ({ button, label, result, shown }) => {
+    let finish: (value: unknown) => void = () => {};
+    vi.mocked(invoke).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const modal = renderModal([receipt("hotel.pdf", "Verified")]);
+
+    fireEvent.click(modal.getByRole("button", { name: button }));
+
+    // The pressed button is disabled while it works, so its new label is not read out.
+    // The status region is: a screen reader announces what appears inside it.
+    expect(modal.getByRole("status")).toHaveTextContent(label);
+
+    await act(async () => finish(result));
+
+    expect(modal.getByRole("status")).toHaveTextContent(shown);
+    expect(modal.getByRole("status")).not.toHaveTextContent(label);
+  },
+);
+
+test("a finished job's result is scrolled into view, once, and opening the window scrolls nothing", async () => {
+  // The test DOM has no scrollIntoView, so this stands in for the browser's.
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  backend({ build_receipt_bundle: bundleReport() });
+  const modal = renderModal([receipt("hotel.pdf", "Verified")]);
+
+  expect(scroll).not.toHaveBeenCalled();
+
+  fireEvent.click(modal.getByRole("button", { name: "Build Receipt Bundle" }));
+  await modal.findByText(BUNDLE);
+
+  // The window's body scrolls, so a result would otherwise land below what is in view.
+  expect(scroll.mock.contexts).toHaveLength(1);
+  expect(scroll.mock.contexts[0]).toBe(modal.getByRole("status"));
 });
 
 test("an export and a bundle each keep their own result on screen", async () => {

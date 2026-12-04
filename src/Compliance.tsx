@@ -28,6 +28,14 @@ export function SummaryBar({
     cents === undefined ? "—" : formatMoney(cents);
   const split = report?.split;
   const flagCount = report?.flag_count;
+  const kpi = (label: string, cents: number | undefined, className = "kpi") => (
+    <div className={className}>
+      <dt className="text-label">{label}</dt>
+      <dd className="text-figure-lg">{money(cents)}</dd>
+    </div>
+  );
+  const gtcc = split?.gtcc_reimbursement_cents ?? 0;
+  const personal = split?.personal_reimbursement_cents ?? 0;
   return (
     <section className="summary-bar" aria-label="Trip Summary">
       <div className="segmented" role="group" aria-label="Ruleset">
@@ -43,20 +51,25 @@ export function SummaryBar({
           </button>
         ))}
       </div>
-      <dl className="kpis">
-        {[
-          ["Reimbursable", money(split?.total_reimbursable_cents)],
-          ["GTCC Split", money(split?.gtcc_reimbursement_cents)],
-          ["Personal Split", money(split?.personal_reimbursement_cents)],
-          ["M&IE Allowance", money(split?.expected_mie_allowance_cents)],
-        ].map(([label, value]) => (
-          <div key={label} className="kpi">
-            <dt className="text-caption">{label}</dt>
-            <dd className="text-figure-lg">{value}</dd>
+      <dl className="kpis">{kpi("Reimbursable", split?.total_reimbursable_cents)}</dl>
+      {/* Two colored copies of one form: the card's share and the traveler's. */}
+      <div className="split">
+        <dl className="kpis">
+          {kpi("GTCC Split", split?.gtcc_reimbursement_cents, "kpi copy-canary")}
+          {kpi("Personal Split", split?.personal_reimbursement_cents, "kpi copy-pink")}
+        </dl>
+        {/* Rust's two amounts drawn to scale. The figures above say them; this is only a picture. */}
+        {gtcc >= 0 && personal >= 0 && (gtcc > 0 || personal > 0) && (
+          <div className="split-bar" aria-hidden="true">
+            <span style={{ flexGrow: gtcc }} />
+            <span style={{ flexGrow: personal }} />
           </div>
-        ))}
+        )}
+      </div>
+      <dl className="kpis">
+        {kpi("M&IE Allowance", split?.expected_mie_allowance_cents)}
         <div className="kpi">
-          <dt className="text-caption">Compliance Flags</dt>
+          <dt className="text-label">Compliance Flags</dt>
           {/* The glyph says clear or not, so the count never relies on its color. */}
           {flagCount === undefined ? (
             <dd className="text-figure-lg">—</dd>
@@ -118,7 +131,7 @@ export function FlagsPanel({
   return (
     <section className="flags-panel" aria-label="Compliance Flags">
       <details open>
-        <summary className="text-section-heading muted">
+        <summary className="text-section-heading">
           {`Compliance Flags (${flagCount})${noteCount}`}
         </summary>
         {flags.length === 0 ? (
@@ -139,7 +152,7 @@ export function FlagsPanel({
                   {receipt_id && (
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn btn-ghost flag-go"
                       onClick={() => onGoToReceipt(receipt_id)}
                     >
                       Go to Receipt
@@ -147,7 +160,7 @@ export function FlagsPanel({
                   )}
                   {receipt_id &&
                     (flag.code === "MISSING_RECEIPT" || flag.code === "MISSING_RECEIPT_MEMO") && (
-                      <label className="row">
+                      <label className="row flag-act">
                         <input
                           type="checkbox"
                           checked={flag.code === "MISSING_RECEIPT_MEMO"}
@@ -161,7 +174,7 @@ export function FlagsPanel({
                     !typing && (
                     <button
                       type="button"
-                      className="btn btn-secondary"
+                      className="btn btn-secondary flag-act"
                       onClick={() => setNoting({ lineId: line_item_id, note: "" })}
                     >
                       Allow with Note…
@@ -170,7 +183,7 @@ export function FlagsPanel({
                   {flag.code === "UNALLOWABLE_ALLOWED" && (
                     <button
                       type="button"
-                      className="btn btn-secondary"
+                      className="btn btn-secondary flag-act"
                       onClick={() => onOverride(flag, null)}
                     >
                       Remove Override
@@ -185,8 +198,8 @@ export function FlagsPanel({
                         setNoting(null);
                       }}
                     >
-                      <label className="field grow">
-                        <span className="text-caption">Reason for allowing this charge</span>
+                      <label className="field block grow">
+                        <span className="text-label">Reason for allowing this charge</span>
                         <input
                           className="input"
                           value={noting.note}

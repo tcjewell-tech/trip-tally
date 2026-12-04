@@ -145,8 +145,8 @@ export function NewTripModal({
 
   const field = (name: Field, label: string, type = "text") => (
     <div className="field">
-      <label className="field">
-        <span className="text-caption">{label}</span>
+      <label className="field block">
+        <span className="text-label">{label}</span>
         <input
           className="input"
           type={type}
@@ -173,78 +173,81 @@ export function NewTripModal({
       aria-labelledby="trip-form-title"
       onClose={onClose}
     >
-      <form className="form" noValidate onSubmit={submit}>
+      {/* The title and the buttons stay in view; the fields between them scroll. */}
+      <form className="modal-frame" noValidate onSubmit={submit}>
         <h2 id="trip-form-title" className="text-page-title">
           {editing ? "Trip Settings" : "New Trip"}
         </h2>
-        {failure && (
-          <p role="alert" className="banner banner-danger">
-            {failure}
-          </p>
-        )}
-        {field("name", "Trip Name")}
-        <div className="form-row">
-          {field("start_date", "Start Date", "date")}
-          {field("end_date", "End Date", "date")}
-        </div>
-        {field("location", "Location")}
-        <fieldset className="field">
-          <legend className="text-caption">Ruleset</legend>
-          <div className="row">
-            {(["JTR", "FTR"] as const).map((option) => (
-              <label key={option} className="row">
-                <input
-                  type="radio"
-                  name="ruleset"
-                  checked={ruleset === option}
-                  onChange={() => setRuleset(option)}
-                />
-                {option}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <div className="field">
-          <div className="row flag-note">
-            <label className="field grow">
-              <span className="text-caption">ZIP Code</span>
-              <input
-                className="input"
-                inputMode="numeric"
-                value={zip}
-                aria-describedby="zip-hint"
-                onChange={(e) => setZip(e.target.value)}
-              />
-            </label>
-            <button type="button" className="btn btn-secondary" onClick={lookUpRates}>
-              Look Up Rates
-            </button>
-          </div>
-          <span id="zip-hint" className="text-caption">
-            Optional. Fills the two caps below from GSA for the lower 48 states and DC. For
-            Alaska, Hawaii, territories and foreign trips, type the caps in.
-          </span>
-          {rateNote && (
-            <p role="status" className="banner banner-info">
-              {rateNote}
+        <div className="form modal-body">
+          {failure && (
+            <p role="alert" className="banner banner-danger">
+              {failure}
             </p>
           )}
+          {field("name", "Trip Name")}
+          <div className="form-row">
+            {field("start_date", "Start Date", "date")}
+            {field("end_date", "End Date", "date")}
+          </div>
+          {field("location", "Location")}
+          <fieldset className="field">
+            <legend className="text-label">Ruleset</legend>
+            <div className="row">
+              {(["JTR", "FTR"] as const).map((option) => (
+                <label key={option} className="row">
+                  <input
+                    type="radio"
+                    name="ruleset"
+                    checked={ruleset === option}
+                    onChange={() => setRuleset(option)}
+                  />
+                  {option}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="field">
+            <div className="row flag-note">
+              <label className="field block grow">
+                <span className="text-label">ZIP Code</span>
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  value={zip}
+                  aria-describedby="zip-hint"
+                  onChange={(e) => setZip(e.target.value)}
+                />
+              </label>
+              <button type="button" className="btn btn-secondary" onClick={lookUpRates}>
+                Look Up Rates
+              </button>
+            </div>
+            <span id="zip-hint" className="text-caption">
+              Optional. Fills the two caps below from GSA for the lower 48 states and DC. For
+              Alaska, Hawaii, territories and foreign trips, type the caps in.
+            </span>
+            {rateNote && (
+              <p role="status" className="banner banner-info">
+                {rateNote}
+              </p>
+            )}
+          </div>
+          <div className="form-row">
+            {field("lodging_cap", "Daily Lodging Cap ($)", "number")}
+            {field("mie_cap", "Daily M&IE Cap ($)", "number")}
+          </div>
+          <label className="field block">
+            <span className="text-label">Default Payment Method</span>
+            <select
+              className="input"
+              value={payment}
+              onChange={(e) => setPayment(e.target.value as PaymentMethod)}
+            >
+              <option value="GTCC">GTCC (Government Card)</option>
+              <option value="Personal">Personal Card / Cash</option>
+            </select>
+          </label>
         </div>
-        <div className="form-row">
-          {field("lodging_cap", "Daily Lodging Cap ($)", "number")}
-          {field("mie_cap", "Daily M&IE Cap ($)", "number")}
-        </div>
-        <label className="field">
-          <span className="text-caption">Default Payment Method</span>
-          <select
-            className="input"
-            value={payment}
-            onChange={(e) => setPayment(e.target.value as PaymentMethod)}
-          >
-            <option value="GTCC">GTCC (Government Card)</option>
-            <option value="Personal">Personal Card / Cash</option>
-          </select>
-        </label>
         <div className="row row-end">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel

@@ -63,3 +63,13 @@ test("a file Rust refuses to read shows the reason", async () => {
 
   expect(await screen.findByRole("alert")).toHaveTextContent("missing from the raw folder");
 });
+
+test("the receipt's status is stamped large beside its name, in a glyph and words", () => {
+  render(<ReceiptViewer tripPath={tripPath} receipt={makeReceipt("phone.heic", "NeedsReview")} />);
+
+  const stamp = screen.getByText("Needs Review");
+  expect(stamp).toHaveClass("badge-needs-review", "stamp-lg");
+  expect(stamp).toHaveTextContent("⚠");
+  // In the header beside the name, never over the receipt itself.
+  expect(stamp.parentElement).toBe(screen.getByRole("heading", { name: "phone.heic" }).parentElement);
+});

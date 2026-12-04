@@ -1,112 +1,151 @@
-# Mini DESIGN.md — TripTally Desktop Handoff Specification
+# DESIGN.md — TripTally "File Copy"
 **Target Platform:** Tauri (React + TypeScript) Desktop App Window (1280×800+ widescreen-first)
 **Domain:** Federal & DoD Travel Receipt Reconciliation for JTR & FTR DTS Vouchers
-**Vibe:** Crisp, Ledger-Clean, High-Contrast
+**Look:** File Copy: the federal office's own paperwork. Carbon ink, a manila folder, colored copies and rubber stamps.
+
+The owner chose this look on 2026-12-03 from four sketches and approved the values in this file, as built, the same day. It replaces the earlier "Ledger Precision" system (section 7 keeps the history).
 
 ---
 
 ## 1. Semantic Color Tokens
-High-contrast financial utility with explicit WCAG AA/AAA compliance:
+Every text color is checked against every ground it sits on by `src/theme/tokens.test.ts` (4.5:1 or better, both modes).
 
 | Token | Light Mode Value | Dark Mode Value | Usage / Notes |
 |---|---|---|---|
-| `background` | `#F8FAFC` (Slate-50) | `#0B0F19` | Main desktop app backdrop |
-| `surface` | `#FFFFFF` | `#131B2E` | Window content cards, main panels |
-| `surfaceSubtle` | `#F1F5F9` (Slate-100) | `#1A243B` | Table headers, secondary toolbars, side rail |
-| `textPrimary` | `#0F172A` (Slate-900) | `#F8FAFC` | Primary labels, financial figures, headers |
-| `textSecondary` | `#475569` (Slate-600) | `#94A3B8` | Column headers, meta dates, helper descriptions |
-| `accent` | `#1D4ED8` (Blue-700) | `#3B82F6` | Primary CTAs, active selection tabs, focus rings |
-| `accentSubtle` | `#EFF6FF` (Blue-50) | `#1E3A8A33` | Selected row highlight, active ruleset indicator |
-| `border` | `#CBD5E1` (Slate-300) | `#2A374F` | Crisp 1px hairlines separating split-panes & tables |
-| `borderSubtle` | `#E2E8F0` (Slate-200) | `#1E293B` | Internal cell borders, subtle dividers |
-| `success` | `#065F46` (Emerald-800)| `#10B981` | Verified receipts, compliant expenses |
-| `successBg` | `#ECFDF5` (Emerald-50) | `#064E3B4D` | Verified badges and banners |
-| `warning` | `#92400E` (Amber-800)  | `#F59E0B` | Over-cap warnings, missing required data |
-| `warningBg` | `#FFFBEB` (Amber-50)   | `#78350F4D` | Warning banners and pills |
-| `danger` | `#991B1B` (Red-800)    | `#F87171` | Non-reimbursable items (alcohol, valet, LDW) |
-| `dangerBg` | `#FEF2F2` (Red-50)     | `#7F1D1D4D` | Unallowable cost flags, error pills |
+| `background` | `#D9DDE6` (steel desk) | `#090B14` | App backdrop; the ground the receipt lies on |
+| `surface` | `#FFFFFF` (bond paper) | `#151A2D` | Work areas, windows, fields |
+| `surfaceSubtle` | `#F0F1F6` | `#1C2238` | Hover, quiet fills, the Pending stamp's ground |
+| `textPrimary` | `#1B2036` (carbon ink) | `#ECEEF7` | Text, figures, the primary button |
+| `textSecondary` | `#565D7E` | `#A6ADCE` | Labels, captions, the Pending stamp, field boxes |
+| `accent` | `#4338A8` (stamp-pad violet) | `#A9AEFF` | Focus ring, the chosen ruleset, the Parsing stamp, checked boxes |
+| `accentSubtle` | `#E8E7F8` | `#2B2D60` | The chosen ruleset's fill, notices |
+| `border` | `#B5BBCF` | `#3A4268` | Hairlines between panes and on panels |
+| `borderSubtle` | `#DADDE8` | `#252C48` | Dividers inside a pane |
+| `success` | `#1E6B45` (green ink) | `#62D6A0` | The Verified stamp, in sync, saved |
+| `successBg` | `#E4F1E9` | `#12301F` | Success banners |
+| `warning` | `#7A4D00` (amber-brown ink) | `#F0C050` | The Needs Review stamp, warnings |
+| `warningBg` | `#FBF0D2` | `#3A2C06` | Warning banners |
+| `danger` | `#B3261E` (red ink) | `#FF8F85` | The Unallowable stamp, errors |
+| `dangerBg` | `#FBE7E5` | `#3D1512` | Error banners |
+| `band` | `#1B2036` | `#04050B` | The header band across the top of every screen |
+| `bandText` | `#FFFFFF` | `#FFFFFF` | Titles and buttons on the band |
+| `bandTextMuted` | `#C7CCE8` | `#C7CCE8` | Dates, sync status and quiet buttons on the band |
+| `manila` | `#F1E3B8` (folder) | `#211D10` | What is in a folder: the Receipt Queue, and the Trips list on Trips Home |
+| `copyCanary` | `#FFF1A6` (card copy) | `#4A4208` | GTCC Split |
+| `copyPink` | `#FFD6DE` (traveler copy) | `#4B1524` | Personal Split |
+| `overlay` | `#1B203699` | `#04050BB3` | The dimmed area behind a window (the band color at 60% and 70%) |
+
+Color has jobs here, and only these: the band says "TripTally", manila says "what is in the folder" (the trips, then a trip's receipts), canary and pink say whose money, and the four inks say a status. Nothing is tinted for decoration.
 
 ---
 
-## 2. Typography Roles (5 Core Roles)
-Font Family: System UI / Inter with `font-feature-settings: "tnum" 1, "cv05" 1` for guaranteed tabular alignment:
+## 2. Typography Roles
+Three voices, each with one job. All three ship with Windows; no font file is bundled.
 
-1. **`pageTitle`**: 18px / 1.25 / Bold (700) / Tracking -0.015em (Window title, active trip title)
-2. **`sectionHeading`**: 13px / 1.3 / SemiBold (600) / Uppercase / Tracking +0.05em (Pane titles, table headers)
-3. **`body`**: 13px / 1.45 / Regular (400) (Merchant names, dropdowns, general labels)
-4. **`caption`**: 11px / 1.35 / Medium (500) (Sync status, ruleset badge, secondary timestamps)
-5. **`figure` (Tabular Numbers)**: 13px & 15px / 1.2 / SemiBold (600) / `font-mono tabular-nums` (Amounts, lodging caps, taxes, disbursement splits)
+- **Franklin Gothic Medium**: what is printed on the form. Titles, headings, labels, stamps.
+- **Consolas**: what is typed onto the form. Field values, file paths, every figure. `font-variant-numeric: tabular-nums`.
+- **Segoe UI**: what the app says. Messages, helper text, buttons.
+
+1. **`pageTitle`**: 22px / 1.2 / Franklin Gothic Medium / Tracking +0.01em (the trip name, "TripTally", a window's title)
+2. **`sectionHeading`**: 13px / 1.3 / Franklin Gothic Medium / Uppercase / Tracking +0.09em (pane titles)
+3. **`label`**: 11px / 1.35 / Franklin Gothic Medium / Uppercase / Tracking +0.08em (field labels, column heads, group heads, stamps)
+4. **`body`**: 13px / 1.45 / Segoe UI Regular (messages, buttons, list rows)
+5. **`caption`**: 11px / 1.35 / Segoe UI Medium (500) (helper sentences, counts)
+6. **`typed`**: 13px / 1.45 / Consolas Regular (everything typed into a field; a dropdown's choice is the app's wording, so it takes `body`)
+7. **`figure`**: 13px & 15px / 1.2 / Consolas Bold (amounts, dates, totals)
+8. **`stampLarge`**: 28px / 1 / Franklin Gothic Medium / Uppercase / Tracking +0.09em (the status stamped in the Receipt Viewer's header; the largest type on the screen, as the chosen sketch drew it)
 
 ---
 
 ## 3. Spacing Scale & Layout Grid
 - **Scale:** `4px` (micro), `8px` (compact), `12px` (standard padding), `16px` (panel gutter), `24px` (view margins).
-- **Desktop Window Bounds:** Min-width 1280px, Target 1440×900px, 100vh locked viewport with independent scroll areas in Left Rail, Center Receipt Viewer, and Right Line-Item Editor.
+- **Corners:** `2px` everywhere, stamps included. Hairlines are `1px`.
+- **Desktop Window Bounds:** Min-width 1280px, Target 1440×900px, 100vh locked viewport with independent scroll areas in the Receipt Queue, the Receipt Viewer, and the Line Items.
+- **Buttons stay in view.** In the Line Items pane and in every window, the fields scroll and the row of buttons under them does not.
+- **Fields are form blocks:** the label sits inside the box, top left, with the typed value under it.
+- **Trips Home:** the trips folder is one ruled line on the desk (its label, its path, "Change"); the trips lie on manila, one ruled row each.
+- **Receipt Viewer header:** the file name with its stamp at the right, then the row of tools from the left.
+- **Compliance Flags:** one set of columns for every row (stamp, message, "Go to Receipt", the row's own action), so each button keeps its place down the list.
+- **A line item takes two rows** and never scrolls sideways: Date, Description, Total; then DTS Category, Base, Tax, Card. Every field shows its whole value at the 1280px minimum.
 
 ---
 
 ## 4. Three Button Tiers
-- **Primary:** Solid slate-900 background (`#0F172A`), white text, crisp 4px border radius, subtle hover lift (`hover:bg-slate-800`), active scale 0.99.
-- **Secondary:** White surface, slate-300 border (`#CBD5E1`), slate-800 text, hover slate-50 background.
-- **Ghost:** Transparent background, slate-600 text, hover slate-100 background, zero border.
+- **Primary:** solid `textPrimary` with `surface` text (ink on paper; in dark mode, paper on ink). One per screen or window: the thing to do next. Active scale 0.99.
+- **Secondary:** `surface` fill, `border` hairline, `textPrimary` text, hover `surfaceSubtle`.
+- **Ghost:** transparent, `textSecondary` text, hover `surfaceSubtle`, no border.
+- **On the band:** primary turns over (`bandText` fill, `band` text); secondary is transparent with a `bandText` outline at 40% and `bandText` text; ghost is `bandTextMuted`.
+- A button's label stays on one line. The Receipt Viewer's row of tools wraps its buttons when the pane is too narrow for them.
 
 ---
 
-## 5. Compliance Status Badge Matrix
-*Rule: Never rely on color alone—pair visual icon with text label.*
-- `[✓ Verified]`: Emerald text + emerald icon + `#ECFDF5` pill background.
-- `[⚠ Needs Review / Cap Alert]`: Amber text + alert triangle icon + `#FFFBEB` background.
-- `[✕ Unallowable Item]`: Red text + slash circle icon + `#FEF2F2` background.
-- `[⟳ Claude Parsing]`: Blue text + animated spin icon + `#EFF6FF` background.
+## 5. Status Stamp Matrix
+*Rule: never rely on color alone. Each stamp pairs a glyph with words, and its outline says the state with no color at all.*
+
+A stamp is an outlined box, never filled: uppercase `label` type in the ink color, tilted 1.5 degrees.
+
+| Status | Glyph | Ink | Outline |
+|---|---|---|---|
+| Verified | ✓ | `success` | double rule, 3px |
+| Needs Review, and every warning | ⚠ | `warning` | dashed, 1.5px |
+| Pending, and every note | ○ / ℹ | `textSecondary` | dotted, 1.5px |
+| Unallowable, and every flag | ✕ | `danger` | solid, 2px |
+| Parsing | ⟳ (turns) | `accent` | solid, 1.5px |
+
+The ruleset on a trip row (JTR or FTR) is a plain box, not a stamp: it is not a status.
+
+In the Receipt Viewer's header the open receipt's status is stamped large (`stampLarge`). It lands with one short press (160ms) and never covers the receipt.
 
 ---
 
 ## 6. Accessibility & Tauri Guidelines
-- Keyboard navigation: `Tab` traverses interactive line-item inputs, `J`/`K` jumps receipts in left rail, `V` toggles verified state.
-- WCAG AA 4.5:1 minimum contrast ratio strictly maintained across both light and dark token palettes.
+- Keyboard navigation: `Tab` reaches every control; each line item reads Date, Description, DTS Category, Base, Tax, Card, Delete in that order.
+- Focus ring: 2px solid `accent`, 2px offset; on the band, `bandText`.
+- WCAG AA 4.5:1 minimum contrast for text, in light and dark. The pairs are listed and tested in `src/theme/tokens.test.ts`.
+- A running job is announced to a screen reader, and so is its result. In a window whose body scrolls, the result is scrolled into view.
+- Motion is one stamp press and the Parsing glyph's turn; both stop when the system asks for reduced motion.
 - Clear empty, parsing, and sync conflict states.
 
 ---
 
-## 7. Implementation Notes (added at the Phase 4 scaffold, not part of the Stitch handoff)
-
-Sections 1 to 6 are the Stitch "Mini DESIGN.md" handoff, with four status colors in section 1 changed by the owner on 2026-11-29 to meet the 4.5:1 contrast minimum (see "Contrast changes" below). This section records how the sections map to code and the values the handoff left open. Every value below comes from the same Stitch export (its long-form "Ledger Precision" light and dark systems and its screen code) unless a row says otherwise.
+## 7. Implementation Notes
 
 ### Code tokens
 
-`src/theme/tokens.css` is the single code tokens file. Token names become CSS variables in kebab-case with a `--color-` prefix (`surfaceSubtle` is `--color-surface-subtle`). The spacing scale is `--space-xs` 4px, `--space-sm` 8px, `--space-md` 12px, `--space-lg` 16px, `--space-xl` 24px, matching the names in the Stitch screen code. Typography roles are the classes `text-page-title`, `text-section-heading`, `text-body`, `text-caption`, `text-figure` (13px) and `text-figure-lg` (15px). Button tiers are `btn btn-primary`, `btn btn-secondary`, `btn btn-ghost`.
+`src/theme/tokens.css` is the single code tokens file. Token names become CSS variables in kebab-case with a `--color-` prefix (`copyCanary` is `--color-copy-canary`). The spacing scale is `--space-xs` 4px, `--space-sm` 8px, `--space-md` 12px, `--space-lg` 16px, `--space-xl` 24px. Typography roles are the classes `text-page-title`, `text-section-heading`, `text-label`, `text-body`, `text-caption`, `text-figure` (13px) and `text-figure-lg` (15px); a field takes `typed` through the class `input`. Button tiers are `btn btn-primary`, `btn btn-secondary`, `btn btn-ghost`. A stamp is `badge` with `badge-verified`, `badge-needs-review`, `badge-pending`, `badge-unallowable` or `badge-parsing`; `stamp-lg` makes it large.
 
-Light or dark follows the operating system setting. There is no in-app switch yet.
+Light or dark follows the operating system setting. There is no in-app switch. Dark mode is the carbon sheet: blue-black grounds with the same inks lightened.
 
-### Values the handoff left open
+### Derived values
 
-| Item | Value | Source |
+Seven values are mixed from the tokens in section 1 rather than listed there, so they follow light and dark by themselves. All seven are variables in `src/theme/tokens.css`. A new one needs the owner's approval like any other value.
+
+| Variable or place | Mix | Job |
 |---|---|---|
-| Dark primary button | `accent` background, `background` text (dark text on blue), hover `#4D8EFF` | Ledger Precision Dark, dark screen code; text color changed from `textPrimary` for contrast |
-| Badge shape | Pill, `9999px` radius (`--radius-pill`), status badges only | Ledger Precision Dark; owner's decision 2026-11-29 |
-| Dark secondary button | `surface` background, `border` border, `textPrimary` text, hover `surfaceSubtle` | Ledger Precision Dark |
-| Dark ghost button | transparent, `textSecondary` text, hover `surfaceSubtle` | Ledger Precision Dark |
-| Figure font | JetBrains Mono, then the system monospace font | Ledger Precision (light and dark) |
-| Focus ring | 2px solid `accent`, 2px offset | Ledger Precision (light and dark) |
+| `--field-box` | `textSecondary` at 70% over `surface` | A field's outline (3:1 on paper) |
+| `--rule-on-color` | `textPrimary` at 16% | A divider that reads on white, manila, canary or pink |
+| `--button-primary-bg-hover` | `textPrimary` at 86% over `surface` | The primary button under the pointer |
+| `--band-outline`, `--band-hover` | `bandText` at 40% and at 14% | A secondary button's outline on the band; any band button under the pointer |
+| `--banner-outline` | the banner's own ink at 35% | The edge of a success, warning or error slip |
+| `--rail-row-hover` | `surface` at 55% over `manila` | A Receipt Queue row under the pointer lightens toward the paper it becomes when chosen |
 
-Inter and JetBrains Mono are not bundled with the app. Where they are not installed, text falls back to the system UI and system monospace fonts.
+### Fonts
 
-### Contrast changes (owner approved, 2026-11-29)
+Franklin Gothic Medium, Consolas and Segoe UI ship with Windows 10 and 11. Each role names a fallback (`Segoe UI`, `Cascadia Mono`, the system fonts) for a machine without them. Bundling a font file needs the owner's approval.
 
-Six pairs measured below the 4.5:1 minimum in section 6. Each was changed; ratios are WCAG contrast, badge backgrounds blended over `surface`.
+### History
 
-| Pair | Was | Now | Ratio before → after | Source of the new value |
-|---|---|---|---|---|
-| Light `success` on `successBg` | `#059669` | `#065F46` | 3.58 → 7.29 | Ledger Precision (light) badge text |
-| Light `warning` on `warningBg` | `#D97706` | `#92400E` | 3.07 → 6.84 | Ledger Precision (light) badge text |
-| Light `danger` on `dangerBg` | `#DC2626` | `#991B1B` | 4.41 → 7.60 | Ledger Precision (light) badge text |
-| Dark `danger` on `dangerBg` | `#EF4444` | `#F87171` | 4.17 → 5.67 | Not in the Stitch export. One step lighter in the same red family (Red-400). The export's own dark error color `#FFB4AB` (9.24) is the alternative |
-| Dark primary button text | `textPrimary` | `background` | 3.52 → 5.21 | Existing token |
-| Dark primary button text, hover | `textPrimary` | `background` | 3.03 → 6.04 | Existing token |
+- 2026-11-29: the first system, "Ledger Precision" from the Stitch handoff (slate grounds, one blue accent, pill badges, Inter and JetBrains Mono, neither of them installed or bundled). Six contrast pairs were corrected with the owner that day.
+- 2026-12-03: the owner asked for new looks, saw four sketches of the Trip Dashboard in light and dark, and chose File Copy. Every value in sections 1 to 5 changed. The direction and its reasons are in `.impeccable/surfaces/src-tripdashboard-tsx.md`. The owner approved the values as built the same day, with the large stamp at 28px (it was first built at 18px; the chosen sketch drew it at about 30px).
 
-### Open questions for the owner
+### Questions settled on 2026-12-03
 
-Decide each one before the feature that needs it. Until then the tokens follow sections 1 to 6 as written.
+1. **Parsing badge text in dark mode.** The owner's answer under the old system was to keep readable text over the design's blue. In File Copy the Parsing stamp is `accent` ink on `surface` or `manila`, which passes in both modes, so the special token is gone.
+2. **Primary button color in light mode.** The old question (near-black or blue) was left open by the owner and lapsed with the old palette: there is no blue. The primary button is `textPrimary`.
+3. **The area behind a window.** `overlay` is new: the band color at 60% in light and 70% in dark.
 
-1. **Primary button color in light mode.** Section 1 lists `accent` for "Primary CTAs", section 4 makes the primary button slate-900. The tokens follow section 4. Recommendation: keep slate-900 (white text measures 17.85 on it; 6.70 on `accent`) and keep `accent` for selection, links and focus rings.
-2. **Parsing badge text in dark mode.** Section 5 asks for blue text on the blue badge background. In dark mode `accent` on `accentSubtle` measures 4.30 over `surface`, under the 4.5:1 minimum (light mode measures 6.16 and passes). Until this is decided, `tokens.css` uses `textPrimary` for that text in dark mode (15.12) through `--badge-parsing-text`. No receipt can reach the Parsing status yet.
+### Known departures
+
+- Statuses use text glyphs (✓ ⚠ ✕ ○ ⟳ ℹ) rather than drawn icons. The tests and the screen-reader wording rely on them.
+- The large stamp sits in the Receipt Viewer's header, not on the receipt as the sketch drew it: nothing on a receipt may be covered.
+- Dropdowns are set in Segoe UI, not Consolas as the sketch drew them: in Consolas the longer choices did not fit their columns at the 1280px minimum.

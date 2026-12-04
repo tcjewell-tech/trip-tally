@@ -88,6 +88,27 @@ test("the editor shows the receipt header and each line with its computed total"
   expect(screen.getByRole("columnheader", { name: "DTS Category" })).toBeInTheDocument();
 });
 
+test("each cell names its own column header, so a screen reader reads the right one", () => {
+  renderEditor(folio);
+  const header = (name: string) => screen.getByRole("columnheader", { name }).id;
+
+  // A line item takes two rows under two rows of headers. Left to the browser, a cell that
+  // spans columns is read with every header above it: "Description, DTS Category, Base, Tax".
+  for (const [label, column] of [
+    ["Line 2 date", "Date"],
+    ["Line 2 description", "Description"],
+    ["Line 2 total", "Total ($)"],
+    ["Line 2 DTS category", "DTS Category"],
+    ["Line 2 base", "Base ($)"],
+    ["Line 2 tax", "Tax ($)"],
+    ["Line 2 card", "Card"],
+    ["Delete line 2", "Delete"],
+  ]) {
+    expect(header(column), column).not.toBe("");
+    expect(screen.getByLabelText(label).closest("td"), label).toHaveAttribute("headers", header(column));
+  }
+});
+
 test("adding, editing and deleting line items saves whole cents as a draft", async () => {
   const { onSaved } = renderEditor(folio);
 

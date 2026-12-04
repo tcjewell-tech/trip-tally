@@ -20,7 +20,7 @@ export function ReceiptQueue({
   return (
     <aside className="rail" aria-label="Receipt Queue">
       <div className="row">
-        <h2 className="text-section-heading muted grow">Receipt Queue</h2>
+        <h2 className="text-section-heading grow">Receipt Queue</h2>
         <button
           type="button"
           className="btn btn-secondary"
@@ -46,7 +46,7 @@ export function ReceiptQueue({
           if (group.length === 0) return null;
           return (
             <section key={status}>
-              <h3 className="text-caption">
+              <h3 className="text-label">
                 {label} ({group.length})
               </h3>
               <ul>

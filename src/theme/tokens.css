@@ -8,48 +8,59 @@
   color-scheme: light dark;
 
   /* §1 Semantic colors, light */
-  --color-background: #F8FAFC;
+  --color-background: #D9DDE6;
   --color-surface: #FFFFFF;
-  --color-surface-subtle: #F1F5F9;
-  --color-text-primary: #0F172A;
-  --color-text-secondary: #475569;
-  --color-accent: #1D4ED8;
-  --color-accent-subtle: #EFF6FF;
-  --color-border: #CBD5E1;
-  --color-border-subtle: #E2E8F0;
-  --color-success: #065F46;
-  --color-success-bg: #ECFDF5;
-  --color-warning: #92400E;
-  --color-warning-bg: #FFFBEB;
-  --color-danger: #991B1B;
-  --color-danger-bg: #FEF2F2;
+  --color-surface-subtle: #F0F1F6;
+  --color-text-primary: #1B2036;
+  --color-text-secondary: #565D7E;
+  --color-accent: #4338A8;
+  --color-accent-subtle: #E8E7F8;
+  --color-border: #B5BBCF;
+  --color-border-subtle: #DADDE8;
+  --color-success: #1E6B45;
+  --color-success-bg: #E4F1E9;
+  --color-warning: #7A4D00;
+  --color-warning-bg: #FBF0D2;
+  --color-danger: #B3261E;
+  --color-danger-bg: #FBE7E5;
+  --color-band: #1B2036;
+  --color-band-text: #FFFFFF;
+  --color-band-text-muted: #C7CCE8;
+  --color-manila: #F1E3B8;
+  --color-copy-canary: #FFF1A6;
+  --color-copy-pink: #FFD6DE;
+  --color-overlay: #1B203699;
 
-  /* §4 Button tiers, light */
-  --button-primary-bg: #0F172A;
-  --button-primary-bg-hover: #1E293B;
-  --button-primary-text: #FFFFFF;
-  --button-secondary-bg: var(--color-surface);
-  --button-secondary-bg-hover: var(--color-background);
-  --button-secondary-border: var(--color-border);
-  --button-secondary-text: #1E293B;
-  --button-ghost-bg-hover: var(--color-surface-subtle);
-  --button-ghost-text: var(--color-text-secondary);
+  /* §4 Button tiers: ink on paper in light, paper on ink in dark. */
+  --button-primary-bg: var(--color-text-primary);
+  --button-primary-bg-hover: color-mix(in srgb, var(--color-text-primary) 86%, var(--color-surface));
+  --button-primary-text: var(--color-surface);
+  --band-outline: color-mix(in srgb, var(--color-band-text) 40%, transparent);
+  --band-hover: color-mix(in srgb, var(--color-band-text) 14%, transparent);
 
-  /* §5 Parsing badge text: blue in light. Dark overrides it, see below. */
-  --badge-parsing-text: var(--color-accent);
+  /* §3 Mixed from the tokens above, so they follow light and dark by themselves. */
+  --field-box: color-mix(in srgb, var(--color-text-secondary) 70%, var(--color-surface)); /* 3:1 on paper */
+  --rule-on-color: color-mix(in srgb, var(--color-text-primary) 16%, transparent); /* a divider on any ground */
+  --banner-outline: color-mix(in srgb, currentColor 35%, transparent); /* a banner's edge, in its own ink */
+  --rail-row-hover: color-mix(in srgb, var(--color-surface) 55%, transparent); /* manila lightening toward paper */
 
   /* §2 Typography roles (font shorthand: weight size/line-height family) */
-  --font-sans: Inter, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --font-features: "tnum" 1, "cv05" 1;
-  --type-page-title: 700 18px/1.25 var(--font-sans);
-  --type-section-heading: 600 13px/1.3 var(--font-sans);
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --font-head: "Franklin Gothic Medium", "Segoe UI", system-ui, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  --font-features: "tnum" 1;
+  --type-page-title: 400 22px/1.2 var(--font-head);
+  --type-section-heading: 400 13px/1.3 var(--font-head);
+  --type-label: 400 11px/1.35 var(--font-head);
+  --type-stamp-lg: 400 28px/1 var(--font-head);
   --type-body: 400 13px/1.45 var(--font-sans);
   --type-caption: 500 11px/1.35 var(--font-sans);
-  --type-figure: 600 13px/1.2 var(--font-mono);
-  --type-figure-lg: 600 15px/1.2 var(--font-mono);
-  --tracking-page-title: -0.015em;
-  --tracking-section-heading: 0.05em;
+  --type-typed: 400 13px/1.45 var(--font-mono);
+  --type-figure: 700 13px/1.2 var(--font-mono);
+  --type-figure-lg: 700 15px/1.2 var(--font-mono);
+  --tracking-page-title: 0.01em;
+  --tracking-section-heading: 0.09em;
+  --tracking-label: 0.08em;
 
   /* §3 Spacing scale */
   --space-xs: 4px; /* micro */
@@ -58,10 +69,16 @@
   --space-lg: 16px; /* panel gutter */
   --space-xl: 24px; /* view margins */
 
-  /* §4 and §7 Shape and focus */
-  --radius: 4px;
-  --radius-pill: 9999px; /* status badges only */
+  /* §3, §5 and §6 Shape, stamps and focus */
+  --radius: 2px;
   --hairline: 1px;
+  --stamp-line: 1.5px; /* dashed, dotted, or solid: see §5 */
+  --stamp-line-heavy: 2px; /* Unallowable */
+  --stamp-line-double: 3px; /* Verified */
+  --stamp-tilt: -1.5deg;
+  --stamp-tilt-lg: -4deg; /* the large stamp in the Receipt Viewer's header */
+  --stamp-press: 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  --stamp-press-from: 1.18;
   --focus-ring: 2px solid var(--color-accent);
   --focus-ring-offset: 2px;
   --press-scale: 0.99;
@@ -69,32 +86,29 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* §1 Semantic colors, dark */
-    --color-background: #0B0F19;
-    --color-surface: #131B2E;
-    --color-surface-subtle: #1A243B;
-    --color-text-primary: #F8FAFC;
-    --color-text-secondary: #94A3B8;
-    --color-accent: #3B82F6;
-    --color-accent-subtle: #1E3A8A33;
-    --color-border: #2A374F;
-    --color-border-subtle: #1E293B;
-    --color-success: #10B981;
-    --color-success-bg: #064E3B4D;
-    --color-warning: #F59E0B;
-    --color-warning-bg: #78350F4D;
-    --color-danger: #F87171;
-    --color-danger-bg: #7F1D1D4D;
-
-    /* §7 Button tiers, dark (only the values that do not follow the light mapping) */
-    --button-primary-bg: var(--color-accent);
-    --button-primary-bg-hover: #4D8EFF;
-    --button-primary-text: var(--color-background);
-    --button-secondary-bg-hover: var(--color-surface-subtle);
-    --button-secondary-text: var(--color-text-primary);
-
-    /* accent on accentSubtle measures 4.30 in dark, under the 4.5 minimum (DESIGN.md §7, open question 2). */
-    --badge-parsing-text: var(--color-text-primary);
+    /* §1 Semantic colors, dark: the carbon sheet */
+    --color-background: #090B14;
+    --color-surface: #151A2D;
+    --color-surface-subtle: #1C2238;
+    --color-text-primary: #ECEEF7;
+    --color-text-secondary: #A6ADCE;
+    --color-accent: #A9AEFF;
+    --color-accent-subtle: #2B2D60;
+    --color-border: #3A4268;
+    --color-border-subtle: #252C48;
+    --color-success: #62D6A0;
+    --color-success-bg: #12301F;
+    --color-warning: #F0C050;
+    --color-warning-bg: #3A2C06;
+    --color-danger: #FF8F85;
+    --color-danger-bg: #3D1512;
+    --color-band: #04050B;
+    --color-band-text: #FFFFFF;
+    --color-band-text-muted: #C7CCE8;
+    --color-manila: #211D10;
+    --color-copy-canary: #4A4208;
+    --color-copy-pink: #4B1524;
+    --color-overlay: #04050BB3;
   }
 }
 
@@ -110,6 +124,15 @@ body {
   color: var(--color-text-primary);
   font: var(--type-body);
   font-feature-settings: var(--font-features);
+  /* The parts of the page the browser draws take the palette too. */
+  accent-color: var(--color-accent);
+  caret-color: var(--color-accent);
+  scrollbar-color: var(--color-border) transparent;
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-surface);
 }
 
 /*
@@ -128,6 +151,15 @@ body {
   font-feature-settings: var(--font-features);
   letter-spacing: var(--tracking-section-heading);
   text-transform: uppercase;
+}
+
+/* What is printed on the form: field labels, column heads, group heads. */
+.text-label {
+  font: var(--type-label);
+  font-feature-settings: var(--font-features);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
 }
 
 .text-body {
@@ -162,6 +194,8 @@ body {
   border-radius: var(--radius);
   font: var(--type-body);
   font-feature-settings: var(--font-features);
+  /* A button's label stays on one line, so a narrow pane never breaks it in two. */
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -184,20 +218,20 @@ body {
 }
 
 .btn-secondary {
-  background: var(--button-secondary-bg);
-  border-color: var(--button-secondary-border);
-  color: var(--button-secondary-text);
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
 }
 
 .btn-secondary:hover {
-  background: var(--button-secondary-bg-hover);
+  background: var(--color-surface-subtle);
 }
 
 .btn-ghost {
   background: transparent;
-  color: var(--button-ghost-text);
+  color: var(--color-text-secondary);
 }
 
 .btn-ghost:hover {
-  background: var(--button-ghost-bg-hover);
+  background: var(--color-surface-subtle);
 }
