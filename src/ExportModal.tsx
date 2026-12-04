@@ -57,6 +57,17 @@ export function ExportModal({
   /** Why the export or the folder picker failed. The bundle keeps its own message. */
   const [error, setError] = useState<string | null>(null);
   const [bundleError, setBundleError] = useState<string | null>(null);
+  /** The receipts and Rust's check of them as they are now, as text: what a result is held against. */
+  const snapshot = JSON.stringify([receipts, report]);
+  /** What each result on screen was built from. */
+  const [builtFrom, setBuiltFrom] = useState<{ export?: string; bundle?: string }>({});
+  // Rust built each result from the saved trip and the files in raw/. If a
+  // receipt arrived or changed since (the folder watcher reports it while this
+  // window is open), or a receipt file went missing, the result on screen no
+  // longer describes the trip. This only compares; nothing is worked out here.
+  const stale =
+    (exported !== null && builtFrom.export !== snapshot) ||
+    (bundled !== null && builtFrom.bundle !== snapshot);
   /** The button that started the job running now. */
   const pressed = useRef<HTMLButtonElement | null>(null);
   const status = useRef<HTMLDivElement>(null);
@@ -93,6 +104,8 @@ export function ExportModal({
   };
 
   function exportSheet() {
+    // The receipts at the press; a change while Rust works leaves the result marked out of date.
+    const from = snapshot;
     setBusy("export");
     clearResult();
     invoke<Exported>("export_trip_spreadsheet", {
@@ -103,6 +116,7 @@ export function ExportModal({
     })
       .then((result) => {
         setExported(result);
+        setBuiltFrom((built) => ({ ...built, export: from }));
         setError(null);
         setBusy(null);
       })
@@ -116,12 +130,14 @@ export function ExportModal({
   const failBundle = (e: unknown) => setBundleError(errorMessage(e));
 
   function buildBundle() {
+    const from = snapshot;
     setBusy("bundle");
     setBundled(null);
     setBundleError(null);
     invoke<BundleReport>("build_receipt_bundle", { tripPath, includeUnverified })
       .then((result) => {
         setBundled(result);
+        setBuiltFrom((built) => ({ ...built, bundle: from }));
         setBusy(null);
       })
       .catch((e) => {
@@ -342,6 +358,12 @@ export function ExportModal({
             {/* The pressed button is disabled while it works, so a screen reader would
                 not read its new label. Said here, it is announced. */}
             {busy && <p className="visually-hidden">{BUSY_LABEL[busy]}</p>}
+            {stale && (
+              <p className="banner banner-warning">
+                <span aria-hidden="true">⚠ </span>
+                Receipts changed since this report was built — run again to refresh
+              </p>
+            )}
             {exported && (
               <div className="banner banner-success field">
                 <p>

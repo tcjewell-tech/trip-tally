@@ -12,6 +12,8 @@ import {
 
 /** One row while it is being edited: amounts stay as typed text until saved. */
 interface DraftLine {
+  /** This row's own name in the editor. Ids can repeat in a hand-edited trip.json; this cannot. */
+  key: string;
   id: string;
   date: string;
   category: LineCategory;
@@ -34,7 +36,8 @@ function draftOf(receipt: ReceiptItem, tripDefault: PaymentMethod): Draft {
     merchant: receipt.merchant ?? "",
     receipt_date: receipt.receipt_date ?? "",
     default_payment_method: receipt.default_payment_method ?? tripDefault,
-    lines: receipt.line_items.map((line) => ({
+    lines: receipt.line_items.map((line, index) => ({
+      key: `${index}:${line.id}`,
       id: line.id,
       date: line.date,
       category: line.category,
@@ -59,8 +62,10 @@ export function LineItemEditor({
   receipt,
   tripDefault,
   parsing,
+  stuck,
   onSaved,
   onParse,
+  onReset,
   onError,
 }: {
   tripPath: string;
@@ -68,8 +73,12 @@ export function LineItemEditor({
   tripDefault: PaymentMethod;
   /** True while any receipt is being parsed; the parse buttons wait. */
   parsing: boolean;
+  /** Rust says this receipt is marked Parsing with no parse running for it. */
+  stuck: boolean;
   onSaved: (loaded: LoadedTrip) => void;
   onParse: () => void;
+  /** Takes a stuck receipt out of Parsing without sending it to Claude. */
+  onReset: () => void;
   onError: (error: unknown) => void;
 }) {
   // The draft restarts when what Rust has stored for this receipt changes (a
@@ -98,11 +107,15 @@ export function LineItemEditor({
     setConfirmingReparse(false);
   }
 
-  const setLine = (id: string, change: Partial<DraftLine>) =>
+  const setLine = (key: string, change: Partial<DraftLine>) =>
     setDraft({
       ...draft,
-      lines: draft.lines.map((line) => (line.id === id ? { ...line, ...change } : line)),
+      lines: draft.lines.map((line) => (line.key === key ? { ...line, ...change } : line)),
     });
+
+  /** A parse replaces the saved line items, so it asks first when there are any. */
+  const reparse = () =>
+    receipt.line_items.length > 0 ? setConfirmingReparse(true) : onParse();
 
   function save(status: "NeedsReview" | "Verified") {
     const line_items: LineItem[] = [];
@@ -165,7 +178,25 @@ export function LineItemEditor({
       <div className="editor-body">
         <h2 className="text-section-heading">Line Items</h2>
 
-        {receipt.extraction_error && (
+        {stuck && (
+          <div role="alert" className="banner banner-warning row">
+            <p className="grow">
+              <span aria-hidden="true">⚠ </span>
+              This receipt says Parsing, but TripTally is not parsing it on this PC. Its parse
+              stopped before Claude answered (the trip or TripTally was closed), unless your other
+              PC is parsing it right now. Nothing was lost. Retry Parse reads it again; Reset Stuck
+              Parse puts it back without reading it.
+            </p>
+            <button type="button" className="btn btn-secondary" disabled={parsing} onClick={reparse}>
+              Retry Parse
+            </button>
+            <button type="button" className="btn btn-secondary" disabled={parsing} onClick={onReset}>
+              Reset Stuck Parse
+            </button>
+          </div>
+        )}
+        {/* A stuck receipt's banner already offers Retry Parse; an older error does not add a second. */}
+        {receipt.extraction_error && !stuck && (
           <div role="alert" className="banner banner-warning row">
             <p className="grow">
               <span aria-hidden="true">⚠ </span>
@@ -267,7 +298,7 @@ export function LineItemEditor({
             return (
               // Two rows of fields under two rows of headers: each cell names its own header,
               // or a screen reader would read every header above a cell that spans columns.
-              <tbody key={line.id}>
+              <tbody key={line.key}>
                 <tr>
                   <td headers="line-col-date">
                     <input
@@ -275,7 +306,7 @@ export function LineItemEditor({
                       type="date"
                       aria-label={`Line ${n} date`}
                       value={line.date}
-                      onChange={(e) => setLine(line.id, { date: e.target.value })}
+                      onChange={(e) => setLine(line.key, { date: e.target.value })}
                     />
                   </td>
                   <td colSpan={3} headers="line-col-description">
@@ -283,7 +314,7 @@ export function LineItemEditor({
                       className="input"
                       aria-label={`Line ${n} description`}
                       value={line.description}
-                      onChange={(e) => setLine(line.id, { description: e.target.value })}
+                      onChange={(e) => setLine(line.key, { description: e.target.value })}
                     />
                   </td>
                   <td
@@ -302,7 +333,7 @@ export function LineItemEditor({
                       aria-label={`Line ${n} DTS category`}
                       value={line.category}
                       onChange={(e) =>
-                        setLine(line.id, { category: e.target.value as LineCategory })
+                        setLine(line.key, { category: e.target.value as LineCategory })
                       }
                     >
                       {LINE_CATEGORIES.map((category) => (
@@ -319,7 +350,7 @@ export function LineItemEditor({
                       aria-label={`Line ${n} base`}
                       aria-invalid={flagged && base === null ? true : undefined}
                       value={line.base}
-                      onChange={(e) => setLine(line.id, { base: e.target.value })}
+                      onChange={(e) => setLine(line.key, { base: e.target.value })}
                     />
                   </td>
                   <td headers="line-col-tax">
@@ -329,12 +360,12 @@ export function LineItemEditor({
                       aria-label={`Line ${n} tax`}
                       aria-invalid={flagged && tax === null ? true : undefined}
                       value={line.tax}
-                      onChange={(e) => setLine(line.id, { tax: e.target.value })}
+                      onChange={(e) => setLine(line.key, { tax: e.target.value })}
                     />
                   </td>
                   <td headers="line-col-card">
                     {paymentSelect(`Line ${n} card`, line.payment_method, (value) =>
-                      setLine(line.id, { payment_method: value }),
+                      setLine(line.key, { payment_method: value }),
                     )}
                   </td>
                   <td headers="line-col-delete">
@@ -345,7 +376,7 @@ export function LineItemEditor({
                       onClick={() =>
                         setDraft({
                           ...draft,
-                          lines: draft.lines.filter((other) => other.id !== line.id),
+                          lines: draft.lines.filter((other) => other.key !== line.key),
                         })
                       }
                     >
@@ -370,13 +401,15 @@ export function LineItemEditor({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() =>
+            onClick={() => {
+              const id = crypto.randomUUID();
               setDraft({
                 ...draft,
                 lines: [
                   ...draft.lines,
                   {
-                    id: crypto.randomUUID(),
+                    key: id,
+                    id,
                     date: draft.receipt_date,
                     category: "Other",
                     description: "",
@@ -386,8 +419,8 @@ export function LineItemEditor({
                     notes: null,
                   },
                 ],
-              })
-            }
+              });
+            }}
           >
             + Add Line Item
           </button>
@@ -424,9 +457,7 @@ export function LineItemEditor({
             type="button"
             className="btn btn-ghost"
             disabled={parsing}
-            onClick={() =>
-              receipt.line_items.length > 0 ? setConfirmingReparse(true) : onParse()
-            }
+            onClick={reparse}
           >
             Re-Parse
           </button>

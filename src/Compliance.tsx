@@ -123,8 +123,12 @@ export function FlagsPanel({
   /** Ticked: a memo will stand in for this receipt's missing file. */
   onMemo: (receiptId: string, memo: boolean) => void;
 }) {
-  /** The line whose override reason is being typed. */
-  const [noting, setNoting] = useState<{ lineId: string; note: string } | null>(null);
+  /** The flag whose override reason is being typed. */
+  const [noting, setNoting] = useState<{ flag: string; note: string } | null>(null);
+  // Two lines can share an id in a hand-edited trip.json, so a flag is told by
+  // its receipt and the line's place there as well.
+  const keyOf = (flag: ComplianceFlag) =>
+    [flag.code, flag.receipt_id, flag.line_item_id, flag.line_index].join("|");
   // The rows that are not counted as flags are Info notes; say so beside the count.
   const notes = flags.length - flagCount;
   const noteCount = notes > 0 ? `, ${notes} ${notes === 1 ? "note" : "notes"}` : "";
@@ -138,12 +142,14 @@ export function FlagsPanel({
           <p className="muted">No compliance flags.</p>
         ) : (
           <ul className="flags-list">
-            {flags.map((flag, index) => {
+            {flags.map((flag) => {
               const { glyph, className } = SEVERITIES[flag.severity];
               const { receipt_id, line_item_id } = flag;
-              const typing = noting !== null && noting.lineId === line_item_id;
+              const typing = noting !== null && noting.flag === keyOf(flag);
               return (
-                <li key={index} className="flag-row">
+                // Keyed by what the flag is about, not by its place in the list: a flag
+                // that arrives above this one must not take over its row and its typing.
+                <li key={`${keyOf(flag)}|${flag.message}`} className="flag-row">
                   <span className={`badge ${className}`}>
                     <span aria-hidden="true">{glyph}</span>
                     {TITLES[flag.code]}
@@ -175,7 +181,7 @@ export function FlagsPanel({
                     <button
                       type="button"
                       className="btn btn-secondary flag-act"
-                      onClick={() => setNoting({ lineId: line_item_id, note: "" })}
+                      onClick={() => setNoting({ flag: keyOf(flag), note: "" })}
                     >
                       Allow with Note…
                     </button>

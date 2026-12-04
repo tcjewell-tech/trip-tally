@@ -10,6 +10,7 @@ use export::{ExportFormat, Exported};
 use per_diem::PerDiemLookup;
 use rules_engine::{ComplianceReport, RulesFile};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -39,11 +40,62 @@ struct Inner {
     last_export_folder: Option<PathBuf>,
 }
 
+/// One parse: the trip's folder and the receipt's id.
+type ParseKey = (PathBuf, String);
+
 #[derive(Default)]
-struct AppState(Mutex<Inner>);
+struct Parses {
+    /// Receipts at Claude right now. In memory only, so a receipt that a closed
+    /// app left as `Parsing` on disk is not in here: that is how a stuck one is told.
+    running: HashSet<ParseKey>,
+    /// Readings that came back but could not be saved: the trip was closed, or
+    /// it changed on the other PC. The next parse of that receipt uses the
+    /// reading instead of paying for a second one. Gone when the app closes.
+    kept: HashMap<ParseKey, extract::Extraction>,
+}
+
+#[derive(Default)]
+struct AppState {
+    inner: Mutex<Inner>,
+    // When both locks are needed, `inner` is taken first.
+    parses: Mutex<Parses>,
+}
 
 fn lock<'a>(state: &'a State<'_, AppState>) -> MutexGuard<'a, Inner> {
-    state.0.lock().unwrap_or_else(|e| e.into_inner())
+    state.inner.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn parses(state: &AppState) -> MutexGuard<'_, Parses> {
+    state.parses.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Marks a parse as running until this is dropped, so every way out of
+/// `extract_receipt` clears the mark.
+struct RunningParse {
+    app: AppHandle,
+    key: ParseKey,
+}
+
+impl RunningParse {
+    fn start(app: &AppHandle, key: ParseKey) -> Result<Self, TripError> {
+        if !parses(&app.state::<AppState>()).running.insert(key.clone()) {
+            return Err(invalid(
+                "This receipt is already being parsed. Wait for it to finish.",
+            ));
+        }
+        Ok(RunningParse {
+            app: app.clone(),
+            key,
+        })
+    }
+}
+
+impl Drop for RunningParse {
+    fn drop(&mut self) {
+        parses(&self.app.state::<AppState>())
+            .running
+            .remove(&self.key);
+    }
 }
 
 fn now_ms() -> u64 {
@@ -343,7 +395,9 @@ fn open_bundle_folder(app: AppHandle, trip_path: String) -> Result<(), TripError
 }
 
 /// Looks up the lodging and M&IE rates for a ZIP code from GSA, for the trip
-/// form to fill in. Lower 48 states and DC only. Nothing is saved.
+/// form to fill in: one request for each fiscal year the trip touches, so
+/// every month of the trip gets its own lodging rate. Lower 48 states and DC
+/// only. Nothing is saved.
 #[tauri::command]
 async fn lookup_per_diem(
     zip: String,
@@ -354,15 +408,21 @@ async fn lookup_per_diem(
     if !per_diem::is_zip(zip) {
         return Err(invalid("Enter a 5-digit ZIP code."));
     }
-    let year = per_diem::fiscal_year(&start_date)
-        .ok_or_else(|| invalid("Enter the trip's start date first."))?;
+    let years = per_diem::fiscal_years(&start_date, &end_date).map_err(invalid)?;
     let api_key = extract::key_named("GSA_API_KEY").ok_or_else(|| TripError::MissingApiKey {
         message: "No GSA API key was found. Add a line GSA_API_KEY=your key to the .env file in the project folder, then restart TripTally. You can still type the caps in by hand.".to_string(),
     })?;
-    let body = per_diem::fetch(&api_key, zip, year)
-        .await
-        .map_err(invalid)?;
-    per_diem::lookup_from_response(&body, &start_date, &end_date).map_err(invalid)
+    let mut answers = Vec::new();
+    for (index, year) in years.into_iter().enumerate() {
+        match per_diem::fetch(&api_key, zip, year).await {
+            Ok(body) => answers.push((year, body)),
+            // The year the trip starts in is the lookup itself. A later year only
+            // adds months; the form says which ones it could not fill.
+            Err(error) if index == 0 => return Err(invalid(error)),
+            Err(_) => {}
+        }
+    }
+    per_diem::lookup_from_responses(&answers, &start_date, &end_date).map_err(invalid)
 }
 
 #[tauri::command]
@@ -426,6 +486,12 @@ fn ingest_receipt_files(
 /// Sends one receipt to Claude and stores what it read. A failed parse is kept
 /// on the receipt as `extraction_error`, so manual entry still works; only a
 /// missing API key, a sync conflict, or a disk error comes back as `Err`.
+///
+/// A reading that came back but could not be saved is not thrown away. If
+/// `trip.json` changed on the other PC during the call, the sync conflict is
+/// raised as for any other save (`trip::save_parse` says when it is not one),
+/// and the reading is kept in memory: the next parse of this receipt uses it
+/// without calling Claude.
 #[tauri::command]
 async fn extract_receipt(
     app: AppHandle,
@@ -437,42 +503,134 @@ async fn extract_receipt(
     let api_key = extract::api_key().map_err(|e| TripError::MissingApiKey {
         message: e.to_string(),
     })?;
+    let key: ParseKey = (PathBuf::from(&trip_path), receipt_id.clone());
+    // Declared before any lock is taken, so it is dropped after them.
+    let _running = RunningParse::start(&app, key.clone())?;
 
     // The lock is released before the network call: parsing takes many seconds.
-    let (file, trip_default) = {
+    let (file, trip_default, start, session) = {
         let mut inner = lock(&state);
         let open = open_at(&mut inner, &trip_path)?;
         let mut job = None;
-        let trip = trip::update_receipt(
+        let marked = trip::update_receipt(
             &open.path,
             &mut open.last_modified_ms,
             &receipt_id,
             |receipt, trip_default| {
                 let file = trip::receipt_file(&open.path, &receipt.relative_path)?;
-                job = Some((file, trip_default));
+                job = Some((file, trip_default, receipt.clone()));
                 receipt.status = ReceiptStatus::Parsing;
                 Ok(())
             },
         )?;
-        let _ = app.emit("trip-updated", loaded(open, trip));
-        job.ok_or_else(no_open_trip)?
+        let (file, trip_default, before) = job.ok_or_else(no_open_trip)?;
+        let start = trip::ParseStart {
+            before,
+            marked: marked.clone(),
+            marked_ms: open.last_modified_ms,
+        };
+        let _ = app.emit("trip-updated", loaded(open, marked));
+        (file, trip_default, start, open.session)
     };
 
-    let outcome = extract::extract(&api_key, &file, trip_default).await;
+    // A reading already paid for, which could not be saved last time, is used as it is.
+    let kept = parses(&state).kept.remove(&key);
+    let outcome = match kept {
+        Some(extraction) => Ok(extraction),
+        None => extract::extract(&api_key, &file, trip_default).await,
+    };
 
+    let saved = {
+        let mut inner = lock(&state);
+        open_at(&mut inner, &trip_path).and_then(|open| {
+            let trip = trip::save_parse(
+                &open.path,
+                &mut open.last_modified_ms,
+                &start,
+                |receipt, trip_default| match &outcome {
+                    Ok(extraction) => extraction.apply_to(receipt, trip_default, now_ms()),
+                    Err(error) => extract::record_error(receipt, error),
+                },
+            )?;
+            Ok((loaded(open, trip), open.session))
+        })
+    };
+    match (saved, outcome) {
+        (Ok((result, now_open)), _) => {
+            // The trip was closed and opened again during the parse: that window
+            // is not waiting on this call, so it is told the way the watcher tells it.
+            if now_open != session {
+                let _ = app.emit("trip-updated", result.clone());
+            }
+            Ok(result)
+        }
+        // Paid for and not saved: kept, so the next parse of this receipt costs nothing.
+        (Err(error), Ok(extraction)) => {
+            parses(&state).kept.insert(key, extraction);
+            Err(match error {
+                TripError::SyncConflict {
+                    expected_ms,
+                    found_ms,
+                } => TripError::ParseKept {
+                    message: "This trip changed outside this window while Claude was reading a receipt, so the reading was not saved. Nothing was overwritten, and the reading is kept until you close TripTally. Once the sync conflict is settled (Reload Latest or Keep Mine & Save Backup), parse that receipt again: it will not be sent to Claude a second time.".to_string(),
+                    expected_ms,
+                    found_ms,
+                },
+                other => other,
+            })
+        }
+        (Err(error), Err(parse_error)) => Err(match error {
+            // Nothing was read, so nothing is kept: say why the parse failed, not
+            // that a reading is waiting.
+            TripError::Invalid { .. } => invalid(parse_error.to_string()),
+            other => other,
+        }),
+    }
+}
+
+/// The receipts of the saved trip that say Parsing while no parse is running
+/// for them: the app or the trip was closed before Claude answered. Nothing is
+/// written; the window offers the way out.
+// async so reading trip.json on a slow Drive folder happens off the main thread.
+#[tauri::command]
+async fn stuck_parses(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trip_path: String,
+) -> Result<Vec<String>, TripError> {
+    let path = trip_dir(&app, &trip_path)?;
+    let (trip, _) = trip::load_trip(&path)?;
+    let parses = parses(&state);
+    Ok(trip::stuck_parsing(&trip, |receipt_id| {
+        parses
+            .running
+            .contains(&(path.clone(), receipt_id.to_string()))
+    }))
+}
+
+/// Takes a receipt out of `Parsing` when no parse is running for it, without
+/// calling Claude: back to Needs Review if it has anything to review, else Pending.
+#[tauri::command]
+fn reset_stuck_parse(
+    state: State<'_, AppState>,
+    trip_path: String,
+    receipt_id: String,
+) -> Result<LoadedTrip, TripError> {
+    let key: ParseKey = (PathBuf::from(&trip_path), receipt_id.clone());
+    // `inner` first: a parse adds itself to `running` before it takes `inner`
+    // to mark the receipt, so one that starts now is seen here or waits for this.
     let mut inner = lock(&state);
     let open = open_at(&mut inner, &trip_path)?;
+    if parses(&state).running.contains(&key) {
+        return Err(invalid(
+            "This receipt is being parsed right now. Wait for it to finish.",
+        ));
+    }
     let trip = trip::update_receipt(
         &open.path,
         &mut open.last_modified_ms,
         &receipt_id,
-        |receipt, trip_default| {
-            match outcome {
-                Ok(extraction) => extraction.apply_to(receipt, trip_default, now_ms()),
-                Err(error) => extract::record_error(receipt, &error),
-            }
-            Ok(())
-        },
+        |receipt, _| trip::reset_stuck_parse(receipt),
     )?;
     Ok(loaded(open, trip))
 }
@@ -497,12 +655,15 @@ fn save_receipt_edits(
 
 /// Writes or clears the owner's reason for claiming one unallowable line. Only
 /// that line's note changes, so unsaved work in the line-item editor is not touched.
+/// `line_index` is the line's place in the receipt, as the flag gave it; it tells
+/// two lines with the same id apart. Without it the id alone is used.
 #[tauri::command]
 fn set_line_override(
     state: State<'_, AppState>,
     trip_path: String,
     receipt_id: String,
     line_item_id: String,
+    line_index: Option<usize>,
     note: Option<String>,
 ) -> Result<LoadedTrip, TripError> {
     let mut inner = lock(&state);
@@ -511,7 +672,7 @@ fn set_line_override(
         &open.path,
         &mut open.last_modified_ms,
         &receipt_id,
-        |receipt, _| trip::set_override_note(receipt, &line_item_id, note),
+        |receipt, _| trip::set_override_note(receipt, &line_item_id, line_index, note),
     )?;
     Ok(loaded(open, trip))
 }
@@ -636,6 +797,8 @@ pub fn run() {
             force_save_trip_with_backup,
             ingest_receipt_files,
             extract_receipt,
+            stuck_parses,
+            reset_stuck_parse,
             save_receipt_edits,
             set_line_override,
             set_missing_receipt_memo,

@@ -41,6 +41,7 @@ const flag = (code: FlagCode, severity: Severity, message: string): ComplianceFl
   message,
   receipt_id: null,
   line_item_id: null,
+  line_index: null,
 });
 
 function renderModal(
@@ -283,6 +284,110 @@ test("while an export is running the button says so, and the window cannot be cl
   expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(true);
   fireEvent(dialog, new Event("close"));
   expect(onClose).toHaveBeenCalled();
+});
+
+const STALE = "Receipts changed since this report was built — run again to refresh";
+
+test("a bundle built before the receipts changed says so, and building again clears the notice", async () => {
+  backend({ build_receipt_bundle: bundleReport() });
+  const hotel = receipt("hotel.pdf", "Verified");
+  const modalWith = (receipts: ReceiptItem[]) => (
+    <ExportModal tripPath={TRIP_PATH} receipts={receipts} report={makeReport()} onClose={() => {}} />
+  );
+  const { rerender } = render(modalWith([hotel]));
+  const modal = within(screen.getByRole("dialog", { name: "Export & Bundle" }));
+  const build = () => fireEvent.click(modal.getByRole("button", { name: "Build Receipt Bundle" }));
+
+  // Nothing has been built yet, so nothing can be out of date.
+  rerender(modalWith([hotel, receipt("early.pdf", "Pending")]));
+  expect(modal.queryByText(STALE)).not.toBeInTheDocument();
+
+  rerender(modalWith([hotel]));
+  build();
+  await modal.findByText(/bundled and renamed in/);
+  expect(modal.queryByText(STALE)).not.toBeInTheDocument();
+
+  // The same receipts sent again are not a change.
+  rerender(modalWith([{ ...hotel }]));
+  expect(modal.queryByText(STALE)).not.toBeInTheDocument();
+
+  // The folder watcher registers a receipt while the window is open.
+  rerender(modalWith([hotel, receipt("from-phone.png", "Pending")]));
+  expect(within(modal.getByRole("status")).getByText(STALE)).toBeInTheDocument();
+  // The result it describes is still there to read.
+  expect(modal.getByText(/bundled and renamed in/)).toBeInTheDocument();
+
+  build();
+  await waitFor(() => expect(modal.queryByText(STALE)).not.toBeInTheDocument());
+  expect(modal.getByText(/bundled and renamed in/)).toBeInTheDocument();
+});
+
+test("a result is marked when the receipts changed while it was being built", async () => {
+  let finish: (report: BundleReport) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  const hotel = receipt("hotel.pdf", "Verified");
+  const modalWith = (receipts: ReceiptItem[]) => (
+    <ExportModal tripPath={TRIP_PATH} receipts={receipts} report={makeReport()} onClose={() => {}} />
+  );
+  const { rerender } = render(modalWith([hotel]));
+  const modal = within(screen.getByRole("dialog", { name: "Export & Bundle" }));
+
+  fireEvent.click(modal.getByRole("button", { name: "Build Receipt Bundle" }));
+  // A receipt arrives while Rust is still copying: the bundle may or may not hold it.
+  rerender(modalWith([hotel, receipt("from-phone.png", "Verified")]));
+  await act(async () => finish(bundleReport()));
+
+  expect(modal.getByText(/bundled and renamed in/)).toBeInTheDocument();
+  expect(modal.getByText(STALE)).toBeInTheDocument();
+});
+
+test("a result is marked when Rust's check of the trip changed, though no receipt did", async () => {
+  backend({ build_receipt_bundle: bundleReport() });
+  const receipts = [receipt("hotel.pdf", "Verified")];
+  const modalWith = (report: ComplianceReport) => (
+    <ExportModal tripPath={TRIP_PATH} receipts={receipts} report={report} onClose={() => {}} />
+  );
+  const { rerender } = render(modalWith(makeReport()));
+  const modal = within(screen.getByRole("dialog", { name: "Export & Bundle" }));
+  fireEvent.click(modal.getByRole("button", { name: "Build Receipt Bundle" }));
+  await modal.findByText(/bundled and renamed in/);
+
+  // The same check sent again is not a change.
+  rerender(modalWith(makeReport()));
+  expect(modal.queryByText(STALE)).not.toBeInTheDocument();
+
+  // hotel.pdf was deleted from the raw folder: the bundle's lists no longer describe the trip.
+  rerender(
+    modalWith(
+      makeReport({
+        flag_count: 1,
+        flags: [flag("MISSING_RECEIPT", "Flag", "The file hotel.pdf is missing from this trip's raw folder.")],
+      }),
+    ),
+  );
+
+  expect(modal.getByText(STALE)).toBeInTheDocument();
+});
+
+test("an export made before a receipt was verified says the receipts changed", async () => {
+  backend({ export_trip_spreadsheet: { folder: EXPORTS, files: [XLSX] } });
+  const taxi = receipt("taxi.pdf", "NeedsReview");
+  const modalWith = (receipts: ReceiptItem[]) => (
+    <ExportModal tripPath={TRIP_PATH} receipts={receipts} report={makeReport()} onClose={() => {}} />
+  );
+  const { rerender } = render(modalWith([taxi]));
+  const modal = within(screen.getByRole("dialog", { name: "Export & Bundle" }));
+
+  fireEvent.click(modal.getByRole("button", { name: "Export DTS Sheet" }));
+  await modal.findByText(XLSX);
+  expect(modal.queryByText(STALE)).not.toBeInTheDocument();
+
+  rerender(modalWith([{ ...taxi, status: "Verified" }]));
+
+  expect(modal.getByText(STALE)).toBeInTheDocument();
+  // Changing a choice takes the old result down, and the notice with it.
+  fireEvent.click(modal.getByLabelText("CSV (.csv)"));
+  expect(modal.queryByText(STALE)).not.toBeInTheDocument();
 });
 
 test("the pre-flight check names each receipt that is not Verified, with its status in words", () => {

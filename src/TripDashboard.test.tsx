@@ -66,7 +66,8 @@ const flag = (
   message: string,
   receipt_id: string | null = null,
   line_item_id: string | null = null,
-): ComplianceFlag => ({ code, severity, message, receipt_id, line_item_id });
+  line_index: number | null = null,
+): ComplianceFlag => ({ code, severity, message, receipt_id, line_item_id, line_index });
 
 test("Receipt Queue groups receipts by status, each with a worded badge", () => {
   renderDashboard([
@@ -379,11 +380,30 @@ test("switching the ruleset saves it and checks the trip again", async () => {
       location: "Test City",
       ruleset: "JTR",
       lodging_cap_cents: 10000,
+      lodging_caps_by_month: {},
       mie_cap_cents: 5000,
       default_payment_method: "GTCC",
     },
   });
   expect(callsOf("evaluate_trip_compliance")).toHaveLength(2);
+});
+
+test("switching the ruleset sends the trip's monthly lodging caps back unchanged", async () => {
+  const base = loadedTrip([]);
+  const caps = { "2027-02": 18800, "2027-03": 25800 };
+  const initial: LoadedTrip = { ...base, trip: { ...base.trip, lodging_caps_by_month: caps } };
+  backend({ update_trip_setup: { ...initial, trip: { ...initial.trip, ruleset: "JTR" } } });
+  render(<TripDashboard initial={initial} onBack={() => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "JTR" }));
+
+  // A save that left them out would put every night back on the one cap.
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("update_trip_setup", {
+      tripPath: initial.trip_path,
+      tripConfig: expect.objectContaining({ ruleset: "JTR", lodging_caps_by_month: caps }),
+    }),
+  );
 });
 
 test("Trip Settings on the dashboard saves new caps and shows the saved trip", async () => {
@@ -415,6 +435,7 @@ test("Trip Settings on the dashboard saves new caps and shows the saved trip", a
       location: "Test City",
       ruleset: "FTR",
       lodging_cap_cents: 15000,
+      lodging_caps_by_month: {},
       mie_cap_cents: 6025,
       default_payment_method: "GTCC",
     },
@@ -440,11 +461,12 @@ test("Allow with Note saves the reason on that line, and Remove Override clears 
       return callsOf("evaluate_trip_compliance").length === 1
         ? makeReport({
             flag_count: 1,
-            flags: [flag("UNALLOWABLE_CHARGE", "Flag", "Alcohol of $14.50 (Wine) is not reimbursable.", hotel.id, "wine")],
+            flags: [flag("UNALLOWABLE_CHARGE", "Flag", "Alcohol of $14.50 (Wine) is not reimbursable.", hotel.id, "wine", 1)],
           })
         : makeReport({
-            flags: [flag("UNALLOWABLE_ALLOWED", "Info", "Alcohol of $14.50 is counted as reimbursable.", hotel.id, "wine")],
+            flags: [flag("UNALLOWABLE_ALLOWED", "Info", "Alcohol of $14.50 is counted as reimbursable.", hotel.id, "wine", 1)],
           });
+    if (command === "stuck_parses") return [];
     throw new Error(`unexpected command ${command}`);
   });
   const initial = renderDashboard([hotel]);
@@ -461,13 +483,226 @@ test("Allow with Note saves the reason on that line, and Remove Override clears 
   fireEvent.click(await panel.findByRole("button", { name: "Remove Override" }));
 
   // Only the note is sent, for that one line: the rest of the receipt is not rewritten.
-  const target = { tripPath: initial.trip_path, receiptId: hotel.id, lineItemId: "wine" };
+  // The line is named by its id and by its place in the receipt, as the flag gave them.
+  const target = {
+    tripPath: initial.trip_path,
+    receiptId: hotel.id,
+    lineItemId: "wine",
+    lineIndex: 1,
+  };
   await waitFor(() => expect(callsOf("set_line_override")).toHaveLength(2));
   expect(callsOf("set_line_override").map(([, args]) => args)).toEqual([
     { ...target, note: "Client dinner, approved." },
     { ...target, note: null },
   ]);
   expect(callsOf("save_receipt_edits")).toHaveLength(0);
+});
+
+test("two flagged lines that share an id are told apart by their place in the receipt", async () => {
+  // A hand-edited or merged trip.json can repeat a line id.
+  const hotel = receipt("hotel.pdf", "Verified", {
+    line_items: [line("dup", { category: "Alcohol" }), line("dup", { category: "Valet" })],
+  });
+  backend({
+    evaluate_trip_compliance: makeReport({
+      flag_count: 2,
+      flags: [
+        flag("UNALLOWABLE_CHARGE", "Flag", "Alcohol of $14.50 is not reimbursable.", hotel.id, "dup", 0),
+        flag("UNALLOWABLE_CHARGE", "Flag", "Valet of $35.00 is not reimbursable.", hotel.id, "dup", 1),
+      ],
+    }),
+    set_line_override: loadedTrip([hotel]),
+  });
+  const initial = renderDashboard([hotel]);
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  const rows = () => panel.getAllByRole("listitem");
+
+  fireEvent.click(within(rows()[1]).getByRole("button", { name: "Allow with Note…" }));
+
+  // One reason box, on the row that was pressed; its twin still offers the button.
+  expect(panel.getAllByLabelText("Reason for allowing this charge")).toHaveLength(1);
+  expect(within(rows()[0]).getByRole("button", { name: "Allow with Note…" })).toBeInTheDocument();
+  fireEvent.change(within(rows()[1]).getByLabelText("Reason for allowing this charge"), {
+    target: { value: "Only parking at the hotel." },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Save Override" }));
+
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("set_line_override", {
+      tripPath: initial.trip_path,
+      receiptId: hotel.id,
+      lineItemId: "dup",
+      lineIndex: 1,
+      note: "Only parking at the hotel.",
+    }),
+  );
+});
+
+test("a receipt left mid-parse is offered Retry Parse and Reset Stuck Parse", async () => {
+  const hotel = receipt("hotel.pdf", "Parsing");
+  const done = receipt("done.pdf", "Verified");
+  backend({
+    // Rust: this receipt says Parsing on disk and no parse is running for it.
+    stuck_parses: [hotel.id],
+    read_receipt_bytes: new ArrayBuffer(4),
+    reset_stuck_parse: loadedTrip([{ ...hotel, status: "Pending" }, done]),
+  });
+  const initial = renderDashboard([hotel, done]);
+  const queue = within(screen.getByRole("complementary", { name: "Receipt Queue" }));
+
+  expect(await queue.findByText(/1 receipt stopped mid-parse/)).toBeInTheDocument();
+  // Nothing is Pending, yet the button is live: it parses the stuck receipt again.
+  expect(queue.getByRole("button", { name: "Parse All Pending" })).toBeEnabled();
+
+  fireEvent.click(queue.getByRole("button", { name: /hotel\.pdf/ }));
+  const editor = within(screen.getByRole("region", { name: "Itemized Line-Item Editor" }));
+  expect(editor.getByRole("alert")).toHaveTextContent("stopped before Claude answered");
+  expect(editor.getByRole("button", { name: "Retry Parse" })).toBeEnabled();
+
+  fireEvent.click(editor.getByRole("button", { name: "Reset Stuck Parse" }));
+
+  // Rust puts it back; the queue then shows it as Pending and the warning goes.
+  expect(await queue.findByRole("heading", { name: "Pending (1)" })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("reset_stuck_parse", {
+    tripPath: initial.trip_path,
+    receiptId: hotel.id,
+  });
+  expect(queue.queryByText(/stopped mid-parse/)).not.toBeInTheDocument();
+  expect(editor.queryByRole("button", { name: "Reset Stuck Parse" })).not.toBeInTheDocument();
+});
+
+test("Parse All Pending also parses a stuck receipt, unless it has saved line items", async () => {
+  const hotel = receipt("hotel.pdf", "Parsing");
+  const taxi = receipt("taxi.pdf", "Pending");
+  // A Re-Parse was cut off here: its saved lines are only replaced from the editor, which asks first.
+  const car = receipt("car.pdf", "Parsing", { line_items: [line("kept")] });
+  const parsed = loadedTrip([
+    { ...hotel, status: "NeedsReview" },
+    { ...taxi, status: "NeedsReview" },
+    car,
+  ]);
+  backend({ stuck_parses: [hotel.id, car.id], extract_receipt: parsed });
+  const initial = renderDashboard([hotel, taxi, car]);
+  await screen.findByText(/2 receipts stopped mid-parse/);
+
+  fireEvent.click(screen.getByRole("button", { name: "Parse All Pending" }));
+
+  await waitFor(() => expect(callsOf("extract_receipt")).toHaveLength(2));
+  expect(callsOf("extract_receipt").map(([, args]) => args)).toEqual([
+    { tripPath: initial.trip_path, receiptId: hotel.id },
+    { tripPath: initial.trip_path, receiptId: taxi.id },
+  ]);
+});
+
+test("Retry Parse takes the recovery banner down while the receipt is read again", async () => {
+  const hotel = receipt("hotel.pdf", "Parsing");
+  let finish: (loaded: LoadedTrip) => void = () => {};
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "stuck_parses") return [hotel.id];
+    if (command === "evaluate_trip_compliance") return makeReport();
+    if (command === "read_receipt_bytes") return new ArrayBuffer(4);
+    if (command === "extract_receipt") return new Promise((resolve) => (finish = resolve));
+    throw new Error(`unexpected command ${command}`);
+  });
+  renderDashboard([hotel]);
+  await screen.findByText(/1 receipt stopped mid-parse/);
+  fireEvent.click(screen.getByRole("button", { name: /hotel\.pdf/ }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry Parse" }));
+
+  // It is being read now: saying its parse stopped would no longer be true.
+  expect(await screen.findByText(/Parsing receipt 1 of 1/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reset Stuck Parse" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/stopped mid-parse/)).not.toBeInTheDocument();
+  await act(async () => finish(loadedTrip([{ ...hotel, status: "NeedsReview" }])));
+});
+
+test("a note being typed keeps its box when a new flag arrives above it", async () => {
+  const hotel = receipt("hotel.pdf", "Verified", { line_items: [line("wine", { category: "Alcohol" })] });
+  const wine = flag("UNALLOWABLE_CHARGE", "Flag", "Alcohol of $14.50 is not reimbursable.", hotel.id, "wine", 0);
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "stuck_parses") return [];
+    if (command === "evaluate_trip_compliance")
+      return callsOf("evaluate_trip_compliance").length === 1
+        ? makeReport({ flag_count: 1, flags: [wine] })
+        : makeReport({
+            flag_count: 2,
+            flags: [flag("MISSING_RECEIPT", "Flag", "The file hotel.pdf is missing.", hotel.id), wine],
+          });
+    throw new Error(`unexpected command ${command}`);
+  });
+  renderDashboard([hotel]);
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  fireEvent.click(panel.getByRole("button", { name: "Allow with Note…" }));
+  const box = panel.getByLabelText("Reason for allowing this charge");
+  fireEvent.change(box, { target: { value: "Client din" } });
+
+  // The owner glances at File Explorer and comes back: Rust reports a flag that sorts first.
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await panel.findByText("The file hotel.pdf is missing.");
+
+  // The same box, not a new one in its place: the keyboard focus and the typing stay.
+  expect(panel.getByLabelText("Reason for allowing this charge")).toBe(box);
+  expect(box).toHaveValue("Client din");
+});
+
+test("a Parsing receipt that Rust does not report as stuck is not offered recovery", async () => {
+  backend({ stuck_parses: [], read_receipt_bytes: new ArrayBuffer(4) });
+  renderDashboard([receipt("hotel.pdf", "Parsing")]);
+  await screen.findByText("✓ 0");
+
+  fireEvent.click(screen.getByRole("button", { name: /hotel\.pdf/ }));
+
+  expect(screen.queryByText(/stopped mid-parse/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reset Stuck Parse" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Parse All Pending" })).toBeDisabled();
+});
+
+test("a reading kept after a sync conflict raises the banner and shows Rust's message", async () => {
+  renderDashboard([receipt("taxi.pdf", "Pending")]);
+  vi.mocked(invoke).mockRejectedValue({
+    kind: "ParseKept",
+    message: "The reading is kept until you close TripTally.",
+    expected_ms: 1,
+    found_ms: 2,
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Parse All Pending" }));
+
+  expect(await screen.findByText("The reading is kept until you close TripTally.")).toBeInTheDocument();
+  // It is a sync conflict too: the same two choices are offered.
+  expect(screen.getByRole("button", { name: "Reload Latest" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Keep Mine & Save Backup" })).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Sync conflict");
+});
+
+test("coming back to the window, or a change from the watcher, checks the receipt files again", async () => {
+  const taxi = receipt("taxi.pdf", "Verified");
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "stuck_parses") return [];
+    if (command === "evaluate_trip_compliance")
+      return callsOf("evaluate_trip_compliance").length === 1
+        ? makeReport()
+        : makeReport({
+            flag_count: 1,
+            flags: [flag("MISSING_RECEIPT", "Flag", "The file taxi.pdf is missing.", taxi.id)],
+          });
+    throw new Error(`unexpected command ${command}`);
+  });
+  renderDashboard([taxi]);
+  await screen.findByText("✓ 0");
+
+  // The owner deleted taxi.pdf in File Explorer, then clicked back into TripTally.
+  act(() => void window.dispatchEvent(new Event("focus")));
+
+  // The flag is Rust's: the window only asked again.
+  expect(await screen.findByText("⚠ 1")).toBeInTheDocument();
+  expect(screen.getByText("The file taxi.pdf is missing.")).toBeInTheDocument();
+  expect(callsOf("evaluate_trip_compliance")).toHaveLength(2);
+
+  emit("trip-updated", loadedTrip([taxi, receipt("from-phone.png", "Pending")]));
+
+  await waitFor(() => expect(callsOf("evaluate_trip_compliance")).toHaveLength(3));
 });
 
 test("a check that fails clears the totals instead of leaving old ones on screen", async () => {

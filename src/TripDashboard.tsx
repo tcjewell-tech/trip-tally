@@ -35,10 +35,25 @@ export function TripDashboard({
   const [parsing, setParsing] = useState<{ done: number; total: number } | null>(null);
   /** Rust's check of the saved trip; null until the first one comes back. */
   const [report, setReport] = useState<ComplianceReport | null>(null);
+  /** Receipts Rust found marked Parsing with no parse running for them. */
+  const [stuck, setStuck] = useState<string[]>([]);
+  /** Raised to have Rust look again when the trip on screen has not changed. */
+  const [refresh, setRefresh] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const { trip } = loaded;
   const selected = trip.receipts.find((r) => r.id === selectedId);
+  // Rust's list is from its last look; a receipt that has since left Parsing is not stuck.
+  const stuckIds = trip.receipts
+    .filter((r) => r.status === "Parsing" && stuck.includes(r.id))
+    .map((r) => r.id);
+  // What Parse All Pending sends. A stuck receipt with saved line items is left
+  // out: parsing replaces them, and only the editor asks before doing that.
+  const toParse = trip.receipts
+    .filter(
+      (r) => r.status === "Pending" || (stuckIds.includes(r.id) && r.line_items.length === 0),
+    )
+    .map((r) => r.id);
   const setup: NewTrip = {
     name: trip.name,
     start_date: trip.start_date,
@@ -46,19 +61,26 @@ export function TripDashboard({
     location: trip.location,
     ruleset: trip.ruleset,
     lodging_cap_cents: trip.lodging_cap_cents,
+    // Sent back with every save of the settings, or the save would drop them.
+    lodging_caps_by_month: trip.lodging_caps_by_month ?? {},
     mie_cap_cents: trip.mie_cap_cents,
     default_payment_method: trip.default_payment_method,
   };
 
-  const fail = (e: unknown) =>
-    isSyncConflict(e) ? setConflict(e) : setError(errorMessage(e));
+  const fail = (e: unknown) => {
+    if (!isSyncConflict(e)) return setError(errorMessage(e));
+    setConflict(e);
+    // A parse that ended in the conflict: Rust kept Claude's reading and says what to do next.
+    if (e.message) setError(e.message);
+  };
   const showSaved = (saved: LoadedTrip) => {
     setLoaded(saved);
     setError(null);
   };
 
   // Every saved change (a parse, an edit, new settings, a new receipt) is checked
-  // again by Rust. The window never works out a total or a flag itself.
+  // again by Rust, and so is the trip when the window is used again (`refresh`).
+  // The window never works out a total or a flag itself.
   useEffect(() => {
     let stale = false;
     invoke<ComplianceReport>("evaluate_trip_compliance", { tripPath: loaded.trip_path })
@@ -71,11 +93,28 @@ export function TripDashboard({
         setReport(null);
         fail(e);
       });
+    // A parse cut off by closing the trip or the app leaves its receipt as Parsing on disk.
+    invoke<string[]>("stuck_parses", { tripPath: loaded.trip_path })
+      .then((ids) => {
+        if (!stale) setStuck(ids);
+      })
+      // The check above reads the same file and reports the failure.
+      .catch(() => {
+        if (!stale) setStuck([]);
+      });
     return () => {
       stale = true;
     };
     // fail only calls state setters, so the first render's copy stays valid.
-  }, [loaded]);
+  }, [loaded, refresh]);
+
+  // A receipt file deleted or put back in File Explorer changes nothing the
+  // window is told about, so Rust looks again when the window is used again.
+  useEffect(() => {
+    const lookAgain = () => setRefresh((count) => count + 1);
+    window.addEventListener("focus", lookAgain);
+    return () => window.removeEventListener("focus", lookAgain);
+  }, []);
 
   function saveSetup(tripConfig: NewTrip) {
     invoke<LoadedTrip>("update_trip_setup", { tripPath: loaded.trip_path, tripConfig })
@@ -91,6 +130,7 @@ export function TripDashboard({
       tripPath: loaded.trip_path,
       receiptId: flag.receipt_id,
       lineItemId: flag.line_item_id,
+      lineIndex: flag.line_index,
       note,
     })
       .then(showSaved)
@@ -144,6 +184,8 @@ export function TripDashboard({
       } catch (e) {
         // A missing API key or a sync conflict would fail every receipt: stop here.
         fail(e);
+        // The receipt may have been left as Parsing: have Rust say so.
+        setRefresh((count) => count + 1);
         break;
       }
     }
@@ -272,10 +314,10 @@ export function TripDashboard({
           selectedId={selectedId}
           dragging={dragging}
           parsing={parsing}
+          stuck={stuckIds.length}
+          toParse={toParse.length}
           onSelect={setSelectedId}
-          onParseAll={() =>
-            void parse(trip.receipts.filter((r) => r.status === "Pending").map((r) => r.id))
-          }
+          onParseAll={() => void parse(toParse)}
         />
         {selected ? (
           <>
@@ -285,11 +327,21 @@ export function TripDashboard({
               receipt={selected}
               tripDefault={trip.default_payment_method}
               parsing={parsing !== null}
+              // While it is being read again it is not stuck, whatever the last look said.
+              stuck={parsing === null && stuckIds.includes(selected.id)}
               onSaved={(saved) => {
                 setLoaded(saved);
                 setError(null);
               }}
               onParse={() => void parse([selected.id])}
+              onReset={() =>
+                void invoke<LoadedTrip>("reset_stuck_parse", {
+                  tripPath: loaded.trip_path,
+                  receiptId: selected.id,
+                })
+                  .then(showSaved)
+                  .catch(fail)
+              }
               onError={fail}
             />
           </>

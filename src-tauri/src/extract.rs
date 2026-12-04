@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// The Claude model that reads receipts. The owner's choice: DECISIONS.md, ADR-010.
@@ -318,14 +319,15 @@ struct ExtractedLine {
 
 impl Extraction {
     /// Writes the parse onto the receipt, replacing its line items, and marks it Needs Review.
-    pub fn apply_to(self, receipt: &mut ReceiptItem, trip_default: PaymentMethod, now_ms: u64) {
-        let non_empty = |text: String| Some(text.trim().to_string()).filter(|t| !t.is_empty());
-        let iso = |date: String| Some(date).filter(|d| is_iso_date(d));
-        let receipt_date = self.receipt_date.and_then(iso);
+    /// The parse itself is left whole: if the save then fails, it can be written again.
+    pub fn apply_to(&self, receipt: &mut ReceiptItem, trip_default: PaymentMethod, now_ms: u64) {
+        let non_empty = |text: &String| Some(text.trim().to_string()).filter(|t| !t.is_empty());
+        let iso = |date: &String| Some(date.clone()).filter(|d| is_iso_date(d));
+        let receipt_date = self.receipt_date.as_ref().and_then(iso);
 
         receipt.line_items = self
             .line_items
-            .into_iter()
+            .iter()
             .enumerate()
             .map(|(i, line)| {
                 // Base plus tax is the stored total. If Claude's own total differs, say so.
@@ -337,7 +339,7 @@ impl Extraction {
                         dollars(total)
                     )
                 });
-                let notes = match (line.notes.and_then(non_empty), mismatch) {
+                let notes = match (line.notes.as_ref().and_then(non_empty), mismatch) {
                     (Some(note), Some(mismatch)) => Some(format!("{note} {mismatch}")),
                     (note, mismatch) => note.or(mismatch),
                 };
@@ -345,6 +347,7 @@ impl Extraction {
                     id: format!("li-{now_ms:x}-{i}"),
                     date: line
                         .date
+                        .as_ref()
                         .and_then(iso)
                         .or_else(|| receipt_date.clone())
                         .unwrap_or_default(),
@@ -359,11 +362,11 @@ impl Extraction {
                 }
             })
             .collect();
-        receipt.merchant = non_empty(self.merchant);
+        receipt.merchant = non_empty(&self.merchant);
         receipt.receipt_date = receipt_date;
         receipt.receipt_type = Some(self.receipt_type);
         receipt.detected_payment_method = Some(self.detected_payment_method);
-        receipt.card_last4 = self.card_last4.and_then(non_empty);
+        receipt.card_last4 = self.card_last4.as_ref().and_then(non_empty);
         receipt.overall_confidence = Some(self.overall_confidence);
         receipt.default_payment_method = Some(match self.detected_payment_method {
             DetectedPaymentMethod::Gtcc => PaymentMethod::Gtcc,
@@ -422,14 +425,25 @@ fn api_error(status: u16, body: &str) -> ExtractError {
     ExtractError::Api { status, message }
 }
 
+/// The one HTTP client for the whole app, built on first use: receipts and rate
+/// lookups share its connections instead of each setting up a new one. A
+/// request sets its own timeout.
+pub fn http_client() -> Result<&'static reqwest::Client, reqwest::Error> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder().build()?;
+    Ok(CLIENT.get_or_init(|| client))
+}
+
 async fn send(api_key: &str, body: &Value) -> Result<String, ExtractError> {
     let network = |e: reqwest::Error| ExtractError::Network(e.without_url().to_string());
     // shortcut: no automatic retry; the owner retries with "Retry Parse". Add backoff if rate limits bite.
-    let response = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
+    let response = http_client()
         .map_err(network)?
         .post(API_URL)
+        .timeout(Duration::from_secs(300))
         .header("x-api-key", api_key)
         .header("anthropic-version", API_VERSION)
         .header("anthropic-beta", FALLBACK_BETA)
@@ -510,6 +524,27 @@ mod tests {
             255,
         );
         receipt
+    }
+
+    #[test]
+    fn the_http_client_is_built_once_and_shared() {
+        assert!(std::ptr::eq(http_client().unwrap(), http_client().unwrap()));
+    }
+
+    #[test]
+    fn a_parse_can_be_written_a_second_time_if_the_first_save_fails() {
+        let extraction = parse_response(&response(&answer(
+            "Lodging",
+            vec![line("2026-01-12", "Lodging", "Room", 12_900, 0)],
+        )))
+        .unwrap();
+        let (mut first, mut second) = (ReceiptItem::default(), ReceiptItem::default());
+
+        extraction.apply_to(&mut first, PaymentMethod::Personal, 255);
+        extraction.apply_to(&mut second, PaymentMethod::Personal, 255);
+
+        assert_eq!(first, second);
+        assert_eq!(first.line_items.len(), 1);
     }
 
     #[test]
