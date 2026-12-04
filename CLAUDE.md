@@ -2,7 +2,7 @@
 
 Personal desktop app (Tier 1) that reconciles travel receipts against JTR/FTR rules for DTS vouchers.
 
-Status: Phase 5. Built: P0 #1, trip workspaces (`trip.json` in a trips folder), receipt ingestion by drag-and-drop and by a folder watcher, and the sync conflict check (DECISIONS.md, ADR-008); and P0 #2, receipt parsing through the Claude API with a side-by-side receipt viewer and line-item editor (ADR-010); and P0 #3, Trip Settings, the JTR/FTR rules engine with compliance flags, and split disbursement (ADR-012), plus a lodging and M&IE rate lookup by ZIP code from the GSA Per Diem API (ADR-014); and P0 #4, the DTS spreadsheet export to `.xlsx` and `.csv` (ADR-015); and P0 #5, the receipt bundler, which copies receipts into the trip's `dts-upload/` folder under upload-ready names (ADR-016). All five P0 features are built. Next: the Phase 5.5 glow-up pass and the outside audit.
+Status: Phase 5.5. Built: P0 #1, trip workspaces (`trip.json` in a trips folder), receipt ingestion by drag-and-drop and by a folder watcher, and the sync conflict check (DECISIONS.md, ADR-008); and P0 #2, receipt parsing through the Claude API with a side-by-side receipt viewer and line-item editor (ADR-010); and P0 #3, Trip Settings, the JTR/FTR rules engine with compliance flags, and split disbursement (ADR-012), plus a lodging and M&IE rate lookup by ZIP code from the GSA Per Diem API (ADR-014); and P0 #4, the DTS spreadsheet export to `.xlsx` and `.csv` (ADR-015); and P0 #5, the receipt bundler, which copies receipts into the trip's `dts-upload/` folder under upload-ready names (ADR-016). All five P0 features are built. The Phase 5.5 glow-up pass restyled every screen in the "File Copy" look that `DESIGN.md` now describes (ADR-017). Next: the outside audit (`npm run bundle`).
 
 ## Stack (locked)
 
@@ -45,7 +45,7 @@ The calculation logic lives in Rust (DECISIONS.md, ADR-007). The frontend only d
 - Every color, font, size, and spacing value comes from `src/theme/tokens.css`, which implements `DESIGN.md`.
 - No hardcoded colors (hex, `rgb()`, `hsl()`) and no off-scale spacing anywhere else. `src/theme/tokens.test.ts` fails the build on a hardcoded color.
 - A new value goes into `DESIGN.md` first (owner approves), then `tokens.css`, then the component.
-- No UI component library and no pixel-tweaking mid-feature. Visual polish waits for the Phase 5.5 glow-up pass.
+- No UI component library and no pixel-tweaking mid-feature. The Phase 5.5 glow-up pass is done (DECISIONS.md, ADR-017); a later feature follows `DESIGN.md` as it stands.
 
 ## Build rules
 

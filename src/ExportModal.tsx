@@ -22,6 +22,9 @@ const FORMATS: { format: ExportFormat; label: string }[] = [
   { format: "both", label: "Both" },
 ];
 
+/** What a job's button says while Rust works on it. */
+const BUSY_LABEL = { export: "Exporting…", bundle: "Bundling…" } as const;
+
 /** Today on this PC as YYYY-MM-DD, for the export's file name. */
 // Not toISOString: that is the date in UTC, which is already tomorrow on a US evening.
 function localDate(): string {
@@ -56,6 +59,7 @@ export function ExportModal({
   const [bundleError, setBundleError] = useState<string | null>(null);
   /** The button that started the job running now. */
   const pressed = useRef<HTMLButtonElement | null>(null);
+  const status = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const element = dialog.current;
@@ -68,7 +72,11 @@ export function ExportModal({
   // A button that is disabled while its job runs drops the keyboard focus.
   // Giving it back when the job ends keeps a keyboard user where they were.
   useEffect(() => {
-    if (busy === null) pressed.current?.focus();
+    if (busy !== null || !pressed.current) return;
+    pressed.current.focus();
+    // The window's body scrolls, so the result or the error above it can land below
+    // what is in view. The test DOM has no scrollIntoView.
+    status.current?.scrollIntoView?.({ block: "nearest" });
   }, [busy]);
 
   const unverified = receipts.filter((receipt) => receipt.status !== "Verified");
@@ -155,212 +163,172 @@ export function ExportModal({
       // Escape must not close the window while Rust is still writing or copying a file.
       onCancel={(event) => busy !== null && event.preventDefault()}
     >
-      <div className="form">
+      {/* The title and the buttons stay in view; what is between them scrolls. */}
+      <div className="modal-frame">
         <h2 id="export-title" className="text-page-title">
           Export & Bundle
         </h2>
 
-        <section className="field" aria-label="Pre-Flight Check">
-          <h3 className="text-section-heading muted">Pre-Flight Check</h3>
-          {receipts.length === 0 ? (
-            <p>
-              This trip has no receipts yet, so the sheet will have no expense rows and the bundle
-              no files.
-            </p>
-          ) : (
-            <p className="row">
-              {/* The glyph and the words say it, so the badge never relies on its color. */}
-              <span className={`badge ${allVerified ? "badge-verified" : "badge-needs-review"}`}>
-                <span aria-hidden="true">{allVerified ? "✓" : "⚠"}</span>
-                {allVerified ? "All Verified" : "Not All Verified"}
-              </span>
-              <span className="grow">
-                <span className="text-figure">
-                  {verified} of {receipts.length}
-                </span>{" "}
-                receipts are Verified.
-                {!allVerified &&
-                  " The sheet lists the rest with their status in the Receipt Status column. The bundle leaves them out unless Include Unverified Receipts is ticked."}
-              </span>
-            </p>
-          )}
-          {!allVerified && (
-            <>
-              <p className="text-caption">Not Verified ({unverified.length})</p>
-              <ul className="flags-list" aria-label="Not Verified">
-                {unverified.map((receipt) => (
-                  <li key={receipt.id} className="flag-row">
-                    <StatusBadge status={receipt.status} />
-                    <span className="grow">{storedFileName(receipt)}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {report === null ? (
-            <p className="muted">
-              The compliance check has not finished, so flags are not listed here.
-            </p>
-          ) : (
-            <>
-              <p className="text-caption">Compliance Flags ({report.flag_count})</p>
-              {openFlags.length === 0 ? (
-                <p className="muted">No compliance flags.</p>
-              ) : (
-                <ul className="flags-list">
-                  {openFlags.map((flag, index) => {
-                    const { glyph, className } = SEVERITIES[flag.severity];
-                    return (
-                      <li key={index} className="flag-row">
-                        <span className={`badge ${className}`}>
-                          <span aria-hidden="true">{glyph}</span>
-                          {TITLES[flag.code]}
-                        </span>
-                        <span className="grow">{flag.message}</span>
-                      </li>
-                    );
-                  })}
+        <div className="form modal-body">
+          <section className="field" aria-label="Pre-Flight Check">
+            <h3 className="text-section-heading">Pre-Flight Check</h3>
+            {receipts.length === 0 ? (
+              <p>
+                This trip has no receipts yet, so the sheet will have no expense rows and the bundle
+                no files.
+              </p>
+            ) : (
+              <p className="row">
+                {/* The glyph and the words say it, so the badge never relies on its color. */}
+                <span className={`badge ${allVerified ? "badge-verified" : "badge-needs-review"}`}>
+                  <span aria-hidden="true">{allVerified ? "✓" : "⚠"}</span>
+                  {allVerified ? "All Verified" : "Not All Verified"}
+                </span>
+                <span className="grow">
+                  <span className="text-figure">
+                    {verified} of {receipts.length}
+                  </span>{" "}
+                  receipts are Verified.
+                  {!allVerified &&
+                    " The sheet lists the rest with their status in the Receipt Status column. The bundle leaves them out unless Include Unverified Receipts is ticked."}
+                </span>
+              </p>
+            )}
+            {!allVerified && (
+              <>
+                <p className="text-label">Not Verified ({unverified.length})</p>
+                <ul className="flags-list" aria-label="Not Verified">
+                  {unverified.map((receipt) => (
+                    <li key={receipt.id} className="flag-row">
+                      <StatusBadge status={receipt.status} />
+                      <span className="grow">{storedFileName(receipt)}</span>
+                    </li>
+                  ))}
                 </ul>
-              )}
-            </>
-          )}
-          <p className="text-caption">
-            None of this stops the export or the bundle. The sheet notes each flag on the line it
-            is about, and the bundle lists the flagged receipts when it is built.
-          </p>
-        </section>
+              </>
+            )}
+            {report === null ? (
+              <p className="muted">
+                The compliance check has not finished, so flags are not listed here.
+              </p>
+            ) : (
+              <>
+                <p className="text-label">Compliance Flags ({report.flag_count})</p>
+                {openFlags.length === 0 ? (
+                  <p className="muted">No compliance flags.</p>
+                ) : (
+                  <ul className="flags-list">
+                    {openFlags.map((flag, index) => {
+                      const { glyph, className } = SEVERITIES[flag.severity];
+                      return (
+                        <li key={index} className="flag-row">
+                          <span className={`badge ${className}`}>
+                            <span aria-hidden="true">{glyph}</span>
+                            {TITLES[flag.code]}
+                          </span>
+                          <span className="grow">{flag.message}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
+            )}
+            <p className="text-caption">
+              None of this stops the export or the bundle. The sheet notes each flag on the line it
+              is about, and the bundle lists the flagged receipts when it is built.
+            </p>
+          </section>
 
-        {/* A choice changed while Rust works would not be the one the files were made with. */}
-        <fieldset className="field" disabled={busy !== null}>
-          <legend className="text-caption">Format</legend>
-          <div className="row">
-            {FORMATS.map((option) => (
-              <label key={option.format} className="row">
-                <input
-                  type="radio"
-                  name="export-format"
-                  checked={format === option.format}
-                  onChange={() => {
-                    setFormat(option.format);
-                    clearResult();
-                  }}
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+          {/* A choice changed while Rust works would not be the one the files were made with. */}
+          <fieldset className="field" disabled={busy !== null}>
+            <legend className="text-label">Format</legend>
+            <div className="row">
+              {FORMATS.map((option) => (
+                <label key={option.format} className="row">
+                  <input
+                    type="radio"
+                    name="export-format"
+                    checked={format === option.format}
+                    onChange={() => {
+                      setFormat(option.format);
+                      clearResult();
+                    }}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-        <div className="field">
-          <span className="text-caption">Save To</span>
-          <div className="row">
-            <span className="grow">{folder ?? "The exports folder inside this trip"}</span>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy !== null}
-              onClick={() =>
-                // Rust opens the system folder picker; null means it was cancelled.
-                invoke<string | null>("pick_folder", { title: "Choose where to save the export" })
-                  .then((path) => {
-                    if (!path) return;
-                    setFolder(path);
-                    clearResult();
-                  })
-                  .catch(fail)
-              }
-            >
-              Choose Folder…
-            </button>
-            {folder && (
+          <div className="field">
+            <span className="text-label">Save To</span>
+            <div className="row">
+              <span className="grow">{folder ?? "The exports folder inside this trip"}</span>
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="btn btn-secondary"
                 disabled={busy !== null}
-                onClick={() => {
-                  setFolder(null);
-                  clearResult();
-                }}
+                onClick={() =>
+                  // Rust opens the system folder picker; null means it was cancelled.
+                  invoke<string | null>("pick_folder", { title: "Choose where to save the export" })
+                    .then((path) => {
+                      if (!path) return;
+                      setFolder(path);
+                      clearResult();
+                    })
+                    .catch(fail)
+                }
               >
-                Use Exports Folder
+                Choose Folder…
               </button>
-            )}
-          </div>
-        </div>
-
-        <fieldset className="field">
-          <legend className="text-caption">Receipt Bundle</legend>
-          <p>
-            Copies each receipt into the dts-upload folder inside this trip, renamed
-            Date_Category_Merchant_Amount for upload. The files in the raw folder are not changed.
-          </p>
-          <label className="row">
-            <input
-              type="checkbox"
-              checked={includeUnverified}
-              disabled={busy !== null}
-              onChange={(event) => {
-                setIncludeUnverified(event.target.checked);
-                // The banner described a bundle made with the other choice.
-                setBundled(null);
-                setBundleError(null);
-              }}
-            />
-            Include Unverified Receipts
-          </label>
-        </fieldset>
-
-        {error && (
-          <p role="alert" className="banner banner-danger">
-            {error}
-          </p>
-        )}
-        {bundleError && (
-          <div role="alert" className="banner banner-danger field">
-            <p>{bundleError}</p>
-            {/* Receipts bundled before the failure are already in the folder. */}
-            <div className="row">
-              <button type="button" className="btn btn-secondary" onClick={openBundleFolder}>
-                Open Bundle Folder
-              </button>
-            </div>
-          </div>
-        )}
-        {/* Always in the page: a screen reader announces what appears inside a
-            status region, and may skip one that arrives already filled. */}
-        <div role="status">
-          {exported && (
-            <div className="banner banner-success field">
-              <p>
-                <span aria-hidden="true">✓ </span>
-                Export saved:
-              </p>
-              <ul>
-                {exported.files.map((file) => (
-                  <li key={file}>{file}</li>
-                ))}
-              </ul>
-              <div className="row">
+              {folder && (
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={() => void invoke("open_exports_folder").catch(fail)}
+                  className="btn btn-ghost"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setFolder(null);
+                    clearResult();
+                  }}
                 >
-                  Open Exports Folder
+                  Use Exports Folder
                 </button>
-              </div>
+              )}
             </div>
+          </div>
+
+          <fieldset className="field">
+            <legend className="text-label">Receipt Bundle</legend>
+            <p>
+              Copies each receipt into the dts-upload folder inside this trip, renamed
+              Date_Category_Merchant_Amount for upload. The files in the raw folder are not changed.
+            </p>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={includeUnverified}
+                disabled={busy !== null}
+                onChange={(event) => {
+                  setIncludeUnverified(event.target.checked);
+                  // The banner described a bundle made with the other choice.
+                  setBundled(null);
+                  setBundleError(null);
+                }}
+              />
+              Include Unverified Receipts
+            </label>
+          </fieldset>
+
+          {error && (
+            <p role="alert" className="banner banner-danger">
+              {error}
+            </p>
           )}
-          {bundled && (
-            // Nothing copied is a warning, said by the glyph and the count as well as the color.
-            <div className={`banner ${bundledCount > 0 ? "banner-success" : "banner-warning"} field`}>
-              <p>
-                <span aria-hidden="true">{bundledCount > 0 ? "✓ " : "⚠ "}</span>
-                <span className="text-figure">{bundledCount}</span>{" "}
-                {/* Not "copied": a receipt already there from an earlier build is used as it is. */}
-                {bundledCount === 1 ? "receipt" : "receipts"} bundled and renamed in:
-              </p>
-              <p>{bundled.output_dir}</p>
+          {bundleError && (
+            <div role="alert" className="banner banner-danger field">
+              <p>{bundleError}</p>
+              {/* Receipts bundled before the failure are already in the folder. */}
               <div className="row">
                 <button type="button" className="btn btn-secondary" onClick={openBundleFolder}>
                   Open Bundle Folder
@@ -368,24 +336,70 @@ export function ExportModal({
               </div>
             </div>
           )}
-          {bundleLists.length > 0 && (
-            <div className="banner banner-warning field">
-              {bundleLists.map((list) => (
-                <div key={list.title} className="field">
-                  <p>
-                    <span aria-hidden="true">⚠ </span>
-                    {list.title} (<span className="text-figure">{list.rows.length}</span>)
-                  </p>
-                  <ul aria-label={list.title}>
-                    {list.rows.map((row, index) => (
-                      <li key={index}>{row}</li>
-                    ))}
-                  </ul>
-                  {list.note && <p>{list.note}</p>}
+          {/* Always in the page: a screen reader announces what appears inside a
+              status region, and may skip one that arrives already filled. */}
+          <div role="status" ref={status} className="form">
+            {/* The pressed button is disabled while it works, so a screen reader would
+                not read its new label. Said here, it is announced. */}
+            {busy && <p className="visually-hidden">{BUSY_LABEL[busy]}</p>}
+            {exported && (
+              <div className="banner banner-success field">
+                <p>
+                  <span aria-hidden="true">✓ </span>
+                  Export saved:
+                </p>
+                <ul>
+                  {exported.files.map((file) => (
+                    <li key={file}>{file}</li>
+                  ))}
+                </ul>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void invoke("open_exports_folder").catch(fail)}
+                  >
+                    Open Exports Folder
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            )}
+            {bundled && (
+              // Nothing copied is a warning, said by the glyph and the count as well as the color.
+              <div className={`banner ${bundledCount > 0 ? "banner-success" : "banner-warning"} field`}>
+                <p>
+                  <span aria-hidden="true">{bundledCount > 0 ? "✓ " : "⚠ "}</span>
+                  <span className="text-figure">{bundledCount}</span>{" "}
+                  {/* Not "copied": a receipt already there from an earlier build is used as it is. */}
+                  {bundledCount === 1 ? "receipt" : "receipts"} bundled and renamed in:
+                </p>
+                <p>{bundled.output_dir}</p>
+                <div className="row">
+                  <button type="button" className="btn btn-secondary" onClick={openBundleFolder}>
+                    Open Bundle Folder
+                  </button>
+                </div>
+              </div>
+            )}
+            {bundleLists.length > 0 && (
+              <div className="banner banner-warning field">
+                {bundleLists.map((list) => (
+                  <div key={list.title} className="field">
+                    <p>
+                      <span aria-hidden="true">⚠ </span>
+                      {list.title} (<span className="text-figure">{list.rows.length}</span>)
+                    </p>
+                    <ul aria-label={list.title}>
+                      {list.rows.map((row, index) => (
+                        <li key={index}>{row}</li>
+                      ))}
+                    </ul>
+                    {list.note && <p>{list.note}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="row row-end">
@@ -401,7 +415,7 @@ export function ExportModal({
               buildBundle();
             }}
           >
-            {busy === "bundle" ? "Bundling…" : "Build Receipt Bundle"}
+            {busy === "bundle" ? BUSY_LABEL.bundle : "Build Receipt Bundle"}
           </button>
           <button
             type="button"
@@ -412,7 +426,7 @@ export function ExportModal({
               exportSheet();
             }}
           >
-            {busy === "export" ? "Exporting…" : "Export DTS Sheet"}
+            {busy === "export" ? BUSY_LABEL.export : "Export DTS Sheet"}
           </button>
         </div>
       </div>

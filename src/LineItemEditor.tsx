@@ -162,91 +162,114 @@ export function LineItemEditor({
 
   return (
     <section className="editor" aria-label="Itemized Line-Item Editor">
-      <h2 className="text-section-heading muted">Line Items</h2>
+      <div className="editor-body">
+        <h2 className="text-section-heading">Line Items</h2>
 
-      {receipt.extraction_error && (
-        <div role="alert" className="banner banner-warning row">
-          <p className="grow">
-            <span aria-hidden="true">⚠ </span>
-            {receipt.extraction_error} You can still enter the line items by hand.
-          </p>
-          <button type="button" className="btn btn-secondary" disabled={parsing} onClick={onParse}>
-            Retry Parse
-          </button>
-        </div>
-      )}
-      {receipt.overall_confidence && (
-        <p className="text-caption">
-          Claude's confidence: {receipt.overall_confidence}
-          {receipt.card_last4 && ` · card ending ${receipt.card_last4}`}. Check every line
-          against the receipt.
-        </p>
-      )}
-
-      <div className="form-row">
-        <label className="field">
-          <span className="text-caption">Merchant</span>
-          <input
-            className="input"
-            value={draft.merchant}
-            onChange={(e) => setDraft({ ...draft, merchant: e.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span className="text-caption">Receipt Date</span>
-          <input
-            className="input text-figure"
-            type="date"
-            value={draft.receipt_date}
-            onChange={(e) => setDraft({ ...draft, receipt_date: e.target.value })}
-          />
-        </label>
-      </div>
-      <label className="field">
-        <span className="text-caption">Default Payment Method</span>
-        {paymentSelect("Default Payment Method", draft.default_payment_method, (value) =>
-          setDraft({ ...draft, default_payment_method: value }),
+        {receipt.extraction_error && (
+          <div role="alert" className="banner banner-warning row">
+            <p className="grow">
+              <span aria-hidden="true">⚠ </span>
+              {receipt.extraction_error} You can still enter the line items by hand.
+            </p>
+            <button type="button" className="btn btn-secondary" disabled={parsing} onClick={onParse}>
+              Retry Parse
+            </button>
+          </div>
         )}
-      </label>
+        {receipt.overall_confidence && (
+          <p className="text-caption">
+            Claude's confidence: {receipt.overall_confidence}
+            {receipt.card_last4 && ` · card ending ${receipt.card_last4}`}. Check every line
+            against the receipt.
+          </p>
+        )}
 
-      <div className="table-scroll">
+        <div className="form-row">
+          <label className="field block">
+            <span className="text-label">Merchant</span>
+            <input
+              className="input"
+              value={draft.merchant}
+              onChange={(e) => setDraft({ ...draft, merchant: e.target.value })}
+            />
+          </label>
+          <label className="field block">
+            <span className="text-label">Receipt Date</span>
+            <input
+              className="input text-figure"
+              type="date"
+              value={draft.receipt_date}
+              onChange={(e) => setDraft({ ...draft, receipt_date: e.target.value })}
+            />
+          </label>
+        </div>
+        <label className="field block">
+          <span className="text-label">Default Payment Method</span>
+          {paymentSelect("Default Payment Method", draft.default_payment_method, (value) =>
+            setDraft({ ...draft, default_payment_method: value }),
+          )}
+        </label>
+
+        {/* Each line item takes two rows, so the table fits the pane without scrolling sideways. */}
         <table className="line-table">
+          <colgroup>
+            <col className="col-date" />
+            <col />
+            <col className="col-amount" />
+            <col className="col-amount" />
+            <col className="col-card" />
+            <col className="col-delete" />
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col">Date</th>
-              <th scope="col">DTS Category</th>
-              <th scope="col">Description</th>
-              <th scope="col" className="amount">
-                Base ($)
+              <th scope="col" id="line-col-date">
+                Date
               </th>
-              <th scope="col" className="amount">
-                Tax ($)
+              <th scope="col" id="line-col-description" colSpan={3}>
+                Description
               </th>
-              <th scope="col" className="amount">
+              <th scope="col" id="line-col-total" colSpan={2} className="amount">
                 Total ($)
               </th>
-              <th scope="col">Card</th>
-              <th scope="col">
+            </tr>
+            <tr>
+              <th scope="col" id="line-col-category" colSpan={2}>
+                DTS Category
+              </th>
+              <th scope="col" id="line-col-base" className="amount">
+                Base ($)
+              </th>
+              <th scope="col" id="line-col-tax" className="amount">
+                Tax ($)
+              </th>
+              <th scope="col" id="line-col-card">
+                Card
+              </th>
+              <th scope="col" id="line-col-delete">
                 <span className="visually-hidden">Delete</span>
               </th>
             </tr>
           </thead>
-          <tbody>
-            {draft.lines.length === 0 && (
+          {draft.lines.length === 0 && (
+            <tbody>
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={6} className="muted">
                   No line items yet.
                 </td>
               </tr>
-            )}
-            {draft.lines.map((line, index) => {
-              const n = index + 1;
-              const base = dollarsToCents(line.base);
-              const tax = taxCents(line.tax);
-              const flagged = problem !== null;
-              return [
-                <tr key={line.id}>
-                  <td>
+            </tbody>
+          )}
+          {draft.lines.map((line, index) => {
+            const n = index + 1;
+            const base = dollarsToCents(line.base);
+            const tax = taxCents(line.tax);
+            const flagged = problem !== null;
+            return (
+              // Two rows of fields under two rows of headers: each cell names its own header,
+              // or a screen reader would read every header above a cell that spans columns.
+              <tbody key={line.id}>
+                <tr>
+                  <td headers="line-col-date">
                     <input
                       className="input text-figure"
                       type="date"
@@ -255,7 +278,25 @@ export function LineItemEditor({
                       onChange={(e) => setLine(line.id, { date: e.target.value })}
                     />
                   </td>
-                  <td>
+                  <td colSpan={3} headers="line-col-description">
+                    <input
+                      className="input"
+                      aria-label={`Line ${n} description`}
+                      value={line.description}
+                      onChange={(e) => setLine(line.id, { description: e.target.value })}
+                    />
+                  </td>
+                  <td
+                    colSpan={2}
+                    headers="line-col-total"
+                    className="text-figure amount"
+                    aria-label={`Line ${n} total`}
+                  >
+                    {base !== null && tax !== null ? centsToDollars(base + tax) : "—"}
+                  </td>
+                </tr>
+                <tr>
+                  <td colSpan={2} headers="line-col-category">
                     <select
                       className="input"
                       aria-label={`Line ${n} DTS category`}
@@ -271,15 +312,7 @@ export function LineItemEditor({
                       ))}
                     </select>
                   </td>
-                  <td>
-                    <input
-                      className="input"
-                      aria-label={`Line ${n} description`}
-                      value={line.description}
-                      onChange={(e) => setLine(line.id, { description: e.target.value })}
-                    />
-                  </td>
-                  <td>
+                  <td headers="line-col-base">
                     <input
                       className="input text-figure amount"
                       inputMode="decimal"
@@ -289,7 +322,7 @@ export function LineItemEditor({
                       onChange={(e) => setLine(line.id, { base: e.target.value })}
                     />
                   </td>
-                  <td>
+                  <td headers="line-col-tax">
                     <input
                       className="input text-figure amount"
                       inputMode="decimal"
@@ -299,15 +332,12 @@ export function LineItemEditor({
                       onChange={(e) => setLine(line.id, { tax: e.target.value })}
                     />
                   </td>
-                  <td className="text-figure amount" aria-label={`Line ${n} total`}>
-                    {base !== null && tax !== null ? centsToDollars(base + tax) : "—"}
-                  </td>
-                  <td>
+                  <td headers="line-col-card">
                     {paymentSelect(`Line ${n} card`, line.payment_method, (value) =>
                       setLine(line.id, { payment_method: value }),
                     )}
                   </td>
-                  <td>
+                  <td headers="line-col-delete">
                     <button
                       type="button"
                       className="btn btn-ghost"
@@ -322,89 +352,91 @@ export function LineItemEditor({
                       ×
                     </button>
                   </td>
-                </tr>,
-                line.notes && (
-                  <tr key={`${line.id}-note`}>
-                    <td colSpan={8} className="text-caption">
+                </tr>
+                {line.notes && (
+                  <tr>
+                    <td colSpan={6} className="text-caption">
                       <span aria-hidden="true">⚠ </span>
                       Line {n}: {line.notes}
                     </td>
                   </tr>
-                ),
-              ];
-            })}
-          </tbody>
+                )}
+              </tbody>
+            );
+          })}
         </table>
-      </div>
 
-      <div className="row">
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() =>
-            setDraft({
-              ...draft,
-              lines: [
-                ...draft.lines,
-                {
-                  id: crypto.randomUUID(),
-                  date: draft.receipt_date,
-                  category: "Other",
-                  description: "",
-                  base: "",
-                  tax: "",
-                  payment_method: draft.default_payment_method,
-                  notes: null,
-                },
-              ],
-            })
-          }
-        >
-          + Add Line Item
-        </button>
-      </div>
-
-      {problem && (
-        <p role="alert" className="banner banner-danger">
-          {problem}
-        </p>
-      )}
-      {confirmingReparse && (
-        <div role="alert" className="banner banner-warning row">
-          <p className="grow">
-            Parsing again replaces the {receipt.line_items.length} saved line items with
-            Claude's new reading.
-          </p>
-          <button type="button" className="btn btn-secondary" onClick={onParse}>
-            Replace
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() =>
+              setDraft({
+                ...draft,
+                lines: [
+                  ...draft.lines,
+                  {
+                    id: crypto.randomUUID(),
+                    date: draft.receipt_date,
+                    category: "Other",
+                    description: "",
+                    base: "",
+                    tax: "",
+                    payment_method: draft.default_payment_method,
+                    notes: null,
+                  },
+                ],
+              })
+            }
+          >
+            + Add Line Item
           </button>
+        </div>
+      </div>
+
+      <div className="editor-actions">
+        {problem && (
+          <p role="alert" className="banner banner-danger">
+            {problem}
+          </p>
+        )}
+        {confirmingReparse && (
+          <div role="alert" className="banner banner-warning row">
+            <p className="grow">
+              Parsing again replaces the {receipt.line_items.length} saved line items with
+              Claude's new reading.
+            </p>
+            <button type="button" className="btn btn-secondary" onClick={onParse}>
+              Replace
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setConfirmingReparse(false)}
+            >
+              Keep
+            </button>
+          </div>
+        )}
+
+        <div className="row row-end">
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => setConfirmingReparse(false)}
+            disabled={parsing}
+            onClick={() =>
+              receipt.line_items.length > 0 ? setConfirmingReparse(true) : onParse()
+            }
           >
-            Keep
+            Re-Parse
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => save("NeedsReview")}>
+            Save Draft
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => save("Verified")}>
+            Mark Verified
           </button>
         </div>
-      )}
-
-      <div className="row row-end">
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={parsing}
-          onClick={() =>
-            receipt.line_items.length > 0 ? setConfirmingReparse(true) : onParse()
-          }
-        >
-          Re-Parse
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={() => save("NeedsReview")}>
-          Save Draft
-        </button>
-        <button type="button" className="btn btn-primary" onClick={() => save("Verified")}>
-          Mark Verified
-        </button>
       </div>
     </section>
   );

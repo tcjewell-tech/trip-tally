@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { StatusBadge } from "./StatusBadge";
 import { errorMessage, storedFileName, type ReceiptItem } from "./types";
 
 // What the window can show. A .heic photo is not in the list: WebView cannot draw it.
@@ -53,46 +54,53 @@ export function ReceiptViewer({
   return (
     <section className="viewer" aria-label="Receipt Viewer">
       <div className="row viewer-toolbar">
-        <h2 className="text-section-heading muted grow">{name}</h2>
-        {isImage && (
-          <>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setZoom((z) => Math.min(z * 1.25, 5))}
-            >
-              Zoom In
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setZoom((z) => Math.max(z / 1.25, 0.25))}
-            >
-              Zoom Out
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setZoom(1)}>
-              Fit
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setTurns((t) => (t + 1) % 4)}
-            >
-              Rotate 90°
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() =>
-            invoke("open_receipt", { tripPath, relativePath }).catch((e) =>
-              setError(errorMessage(e)),
-            )
-          }
-        >
-          Open in System Viewer
-        </button>
+        {/* A file name is data, so it is set as typed, not as a printed heading. */}
+        <h2 className="text-figure viewer-name" title={name}>
+          {name}
+        </h2>
+        {/* Stamped in the header, never over the receipt: nothing on it may be covered. */}
+        <StatusBadge status={receipt.status} large />
+        <div className="row viewer-tools">
+          {isImage && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setZoom((z) => Math.min(z * 1.25, 5))}
+              >
+                Zoom In
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setZoom((z) => Math.max(z / 1.25, 0.25))}
+              >
+                Zoom Out
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setZoom(1)}>
+                Fit
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setTurns((t) => (t + 1) % 4)}
+              >
+                Rotate 90°
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() =>
+              invoke("open_receipt", { tripPath, relativePath }).catch((e) =>
+                setError(errorMessage(e)),
+              )
+            }
+          >
+            Open in System Viewer
+          </button>
+        </div>
       </div>
       {error && (
         <p role="alert" className="banner banner-danger">

@@ -1,6 +1,6 @@
 import type { ReceiptStatus } from "./types";
 
-// DESIGN.md section 5: a status is never color alone, so each one carries a glyph and a word.
+// DESIGN.md section 5: a status is never color alone, so each stamp carries a glyph and a word.
 export const STATUSES: {
   status: ReceiptStatus;
   label: string;
@@ -13,10 +13,11 @@ export const STATUSES: {
   { status: "Verified", label: "Verified", glyph: "✓", className: "badge-verified" },
 ];
 
-export function StatusBadge({ status }: { status: ReceiptStatus }) {
+/** A status as a stamp. `large` is the one in the Receipt Viewer's header. */
+export function StatusBadge({ status, large }: { status: ReceiptStatus; large?: boolean }) {
   const { label, glyph, className } = STATUSES.find((s) => s.status === status)!;
   return (
-    <span className={`badge ${className}`}>
+    <span className={`badge ${className}${large ? " stamp-lg" : ""}`}>
       <span aria-hidden="true">{glyph}</span>
       {label}
     </span>

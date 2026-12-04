@@ -257,6 +257,37 @@ test("the summary bar shows the split, the M&IE allowance and the flag count in 
   });
 });
 
+test("the two splits share a bar drawn to the exact ratio of Rust's two amounts", async () => {
+  backend({
+    evaluate_trip_compliance: makeReport({
+      split: {
+        ...makeReport().split,
+        gtcc_reimbursement_cents: 30000,
+        personal_reimbursement_cents: 10000,
+      },
+    }),
+  });
+  renderDashboard([]);
+  const summary = screen.getByRole("region", { name: "Trip Summary" });
+
+  await within(summary).findByText("$300.00");
+  // The figures above it say the amounts; the bar only repeats them as a picture.
+  const bar = summary.querySelector(".split-bar")!;
+  expect(bar).toHaveAttribute("aria-hidden", "true");
+  expect([...bar.children].map((part) => (part as HTMLElement).style.flexGrow)).toEqual([
+    "30000",
+    "10000",
+  ]);
+});
+
+test("the summary bar draws no split bar while there is nothing to split", async () => {
+  renderDashboard([]);
+  const summary = screen.getByRole("region", { name: "Trip Summary" });
+
+  await within(summary).findByText("✓ 0");
+  expect(summary.querySelector(".split-bar")).not.toBeInTheDocument();
+});
+
 test("the Compliance Flags panel words each flag, and Go to Receipt opens that receipt", async () => {
   const hotel = receipt("hotel.pdf", "Verified", {
     line_items: [line("room", { base_cents: 13000, total_cents: 13000 })],

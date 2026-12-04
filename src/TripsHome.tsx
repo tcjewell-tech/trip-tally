@@ -49,7 +49,7 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
 
   return (
     <main className="home">
-      <header className="row">
+      <header className="topbar">
         <h1 className="text-page-title grow">TripTally</h1>
         {root?.exists && !choosingRoot && (
           <button
@@ -77,17 +77,16 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
             see the same trips.
           </p>
           <div className="field">
-            <label className="text-caption" htmlFor="root-path">
-              Trips folder path
-            </label>
             <div className="row">
-              <input
-                id="root-path"
-                className="input text-figure grow"
-                value={rootInput}
-                aria-describedby="root-hint"
-                onChange={(e) => setRootInput(e.target.value)}
-              />
+              <label className="field block grow">
+                <span className="text-label">Trips folder path</span>
+                <input
+                  className="input"
+                  value={rootInput}
+                  aria-describedby="root-hint"
+                  onChange={(e) => setRootInput(e.target.value)}
+                />
+              </label>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -125,23 +124,22 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
 
       {root?.path && !choosingRoot && (
         <>
-          <section className="card">
-            <h2 className="text-section-heading muted">
+          {/* One line on the desk, not a panel: the folder is where the trips are, not a thing to work on. */}
+          <section className="row folder-line">
+            <h2 className="text-section-heading">
               Google Drive trips folder
             </h2>
-            <div className="row">
-              <p className="text-figure grow">{root.path}</p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  setRootInput(root.path ?? "");
-                  setEditingRoot(true);
-                }}
-              >
-                Change
-              </button>
-            </div>
+            <p className="text-figure grow">{root.path}</p>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setRootInput(root.path ?? "");
+                setEditingRoot(true);
+              }}
+            >
+              Change
+            </button>
           </section>
 
           {!root.exists && (
@@ -152,8 +150,8 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
             </p>
           )}
 
-          <section className="card">
-            <h2 className="text-section-heading muted">Trips</h2>
+          <section className="card card-manila">
+            <h2 className="text-section-heading">Trips</h2>
             {trips.length === 0 ? (
               <p>No trips yet.</p>
             ) : (
