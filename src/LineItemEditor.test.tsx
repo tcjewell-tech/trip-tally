@@ -34,8 +34,8 @@ const folio = makeReceipt("folio.pdf", "NeedsReview", {
 
 const tripPath = "X:\\Trips\\Winter Course";
 
-function renderEditor(receipt: ReceiptItem) {
-  const handlers = { onSaved: vi.fn(), onParse: vi.fn(), onError: vi.fn() };
+function renderEditor(receipt: ReceiptItem, stuck = false) {
+  const handlers = { onSaved: vi.fn(), onParse: vi.fn(), onReset: vi.fn(), onError: vi.fn() };
   backend({ save_receipt_edits: "saved-trip" });
   render(
     <LineItemEditor
@@ -43,6 +43,7 @@ function renderEditor(receipt: ReceiptItem) {
       receipt={receipt}
       tripDefault="Personal"
       parsing={false}
+      stuck={stuck}
       {...handlers}
     />,
   );
@@ -171,8 +172,10 @@ test("an override note set in the Compliance Flags panel does not wipe unsaved e
       receipt={receipt}
       tripDefault="Personal"
       parsing={false}
+      stuck={false}
       onSaved={vi.fn()}
       onParse={vi.fn()}
+      onReset={vi.fn()}
       onError={vi.fn()}
     />
   );
@@ -228,6 +231,75 @@ test("a failed parse shows why, offers Retry Parse, and still allows manual entr
       // No card on the receipt, so the trip's default applies.
       payment_method: "Personal",
     }),
+  ]);
+});
+
+test("a receipt left mid-parse says so and offers Retry Parse and Reset Stuck Parse", () => {
+  // Left as Parsing by a closed app, with the error of an earlier try still on it.
+  const cutOff = makeReceipt("hotel.pdf", "Parsing", {
+    extraction_error: "Could not reach Anthropic.",
+  });
+  const { onParse, onReset } = renderEditor(cutOff, true);
+
+  // One banner and one Retry Parse: the older error does not add a second.
+  const banner = screen.getByRole("alert");
+  expect(banner).toHaveTextContent("stopped before Claude answered");
+  expect(banner).toHaveTextContent("Nothing was lost");
+  expect(screen.getAllByRole("button", { name: "Retry Parse" })).toHaveLength(1);
+
+  click("Retry Parse");
+  expect(onParse).toHaveBeenCalledTimes(1);
+  click("Reset Stuck Parse");
+  expect(onReset).toHaveBeenCalledTimes(1);
+});
+
+test("Retry Parse on a stuck receipt asks before replacing line items saved earlier", () => {
+  // A Re-Parse was cut off: the three lines from before are still saved.
+  const { onParse } = renderEditor({ ...folio, status: "Parsing" }, true);
+
+  click("Retry Parse");
+
+  expect(onParse).not.toHaveBeenCalled();
+  expect(screen.getByText(/replaces the 3 saved line items/)).toBeInTheDocument();
+  click("Replace");
+  expect(onParse).toHaveBeenCalledTimes(1);
+});
+
+test("a Parsing receipt that is not reported as stuck has no recovery buttons", () => {
+  renderEditor(makeReceipt("hotel.pdf", "Parsing"));
+
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reset Stuck Parse" })).not.toBeInTheDocument();
+});
+
+test("two lines that share an id are edited and deleted one at a time", async () => {
+  // A hand-edited or merged trip.json can repeat a line id.
+  const twins = makeReceipt("folio.pdf", "NeedsReview", {
+    line_items: [
+      lineItem("dup", { description: "First" }),
+      lineItem("dup", { description: "Second" }),
+      lineItem("dup", { description: "Third" }),
+    ],
+  });
+  const { onSaved } = renderEditor(twins);
+
+  type("Line 2 description", "Second, edited");
+
+  expect(screen.getByLabelText("Line 1 description")).toHaveValue("First");
+  expect(screen.getByLabelText("Line 3 description")).toHaveValue("Third");
+
+  click("Delete line 1");
+
+  expect(screen.getByLabelText("Line 1 description")).toHaveValue("Second, edited");
+  expect(screen.getByLabelText("Line 2 description")).toHaveValue("Third");
+  expect(screen.queryByLabelText("Line 3 description")).not.toBeInTheDocument();
+
+  click("Save Draft");
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  // The ids go back as they were stored; Rust is the one that makes them unique.
+  expect(savedReceipt().line_items.map((l) => [l.id, l.description])).toEqual([
+    ["dup", "Second, edited"],
+    ["dup", "Third"],
   ]);
 });
 

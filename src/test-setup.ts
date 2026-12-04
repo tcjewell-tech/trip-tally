@@ -65,11 +65,13 @@ export function makeReport(extra: Partial<ComplianceReport> = {}): ComplianceRep
 
 /**
  * Answers each backend command from a table. An unlisted command fails the
- * test, except the compliance check every Trip Dashboard runs when it opens.
+ * test, except the two checks every Trip Dashboard runs when it opens: the
+ * compliance check and the look for receipts left mid-parse.
  */
 export function backend(answers: Record<string, unknown>) {
   const table: Record<string, unknown> = {
     evaluate_trip_compliance: makeReport(),
+    stuck_parses: [],
     ...answers,
   };
   vi.mocked(invoke).mockImplementation(async (command) => {

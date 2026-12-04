@@ -6,6 +6,8 @@ export function ReceiptQueue({
   selectedId,
   dragging,
   parsing,
+  stuck,
+  toParse,
   onSelect,
   onParseAll,
 }: {
@@ -13,10 +15,13 @@ export function ReceiptQueue({
   selectedId: string | null;
   dragging: boolean;
   parsing: { done: number; total: number } | null;
+  /** How many receipts say Parsing with no parse running, as Rust reported them. */
+  stuck: number;
+  /** How many receipts Parse All Pending would send. */
+  toParse: number;
   onSelect: (id: string) => void;
   onParseAll: () => void;
 }) {
-  const pending = receipts.filter((r) => r.status === "Pending").length;
   return (
     <aside className="rail" aria-label="Receipt Queue">
       <div className="row">
@@ -24,7 +29,7 @@ export function ReceiptQueue({
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={pending === 0 || parsing !== null}
+          disabled={toParse === 0 || parsing !== null}
           onClick={onParseAll}
         >
           Parse All Pending
@@ -34,6 +39,14 @@ export function ReceiptQueue({
         <p role="status" className="text-caption">
           <span aria-hidden="true">⟳ </span>
           Parsing receipt {parsing.done + 1} of {parsing.total}…
+        </p>
+      )}
+      {stuck > 0 && !parsing && (
+        <p className="text-caption">
+          <span aria-hidden="true">⚠ </span>
+          {stuck} {stuck === 1 ? "receipt" : "receipts"} stopped mid-parse. Select{" "}
+          {stuck === 1 ? "it" : "one"} to retry or reset it. Parse All Pending also retries a
+          stopped receipt that has no saved line items.
         </p>
       )}
       <p className={dragging ? "dropzone dropzone-active" : "dropzone"}>

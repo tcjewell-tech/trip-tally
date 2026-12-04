@@ -219,6 +219,7 @@ export function TripsHome({ onOpen }: { onOpen: (trip: LoadedTrip) => void }) {
               location: settingsFor.location,
               ruleset: settingsFor.ruleset,
               lodging_cap_cents: settingsFor.lodging_cap_cents,
+              lodging_caps_by_month: settingsFor.lodging_caps_by_month,
               mie_cap_cents: settingsFor.mie_cap_cents,
               default_payment_method: settingsFor.default_payment_method,
             },

@@ -6,7 +6,7 @@
 
 use crate::rules_engine::{ComplianceReport, LineOutcome, Rules, label};
 use crate::trip::{
-    PaymentMethod, RAW_DIR, ReceiptItem, ReceiptStatus, Ruleset, TripError, TripWorkspace,
+    PaymentMethod, RAW_DIR, ReceiptItem, ReceiptStatus, Ruleset, TripError, TripWorkspace, dollars,
     folder_name, invalid, is_iso_date,
 };
 use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Workbook, Worksheet, XlsxError};
@@ -179,7 +179,7 @@ pub fn build(trip: &TripWorkspace, report: &ComplianceReport, rules: &Rules) -> 
         )
     };
     let split = &report.split;
-    let summary = vec![
+    let mut summary = vec![
         Heading("Trip"),
         Value("Trip Name", text(&trip.name)),
         Value(
@@ -227,6 +227,26 @@ pub fn build(trip: &TripWorkspace, report: &ComplianceReport, rules: &Rules) -> 
             Cell::Count(i64::try_from(report.flag_count).unwrap_or(i64::MAX)),
         ),
     ];
+    // A trip whose lodging rate changes by month (ADR-018) lists each month's
+    // cap right under its own, the caps the engine held each night to.
+    if !trip.lodging_caps_by_month.is_empty() {
+        let by_month: Vec<String> = trip
+            .lodging_caps_by_month
+            .iter()
+            .map(|(month, &cents)| {
+                let cents = i64::try_from(cents).unwrap_or(i64::MAX);
+                format!("{month}: {}", dollars(cents))
+            })
+            .collect();
+        let under_own_cap = summary
+            .iter()
+            .position(|row| matches!(row, Value("Daily Lodging Cap", _)))
+            .map_or(summary.len(), |at| at + 1);
+        summary.insert(
+            under_own_cap,
+            Value("Lodging Cap by Month", Cell::Text(by_month.join("; "))),
+        );
+    }
     let mut outcomes = report.lines.iter();
     Sheets {
         items: trip
@@ -888,6 +908,37 @@ mod tests {
                 Value("Personal Reimbursement", Cell::Money(1_500)),
                 Value("Unresolved Compliance Flags Count", Cell::Count(1)),
             ]
+        );
+    }
+
+    #[test]
+    fn a_trip_with_monthly_lodging_caps_lists_them_under_the_trips_own_cap() {
+        use SummaryRow::Value;
+        let dates = ("2027-02-26", "2027-03-03");
+        let mut seasonal = trip_from(dates.0, dates.1, vec![]);
+        seasonal.lodging_caps_by_month = [("2027-02", 18_800), ("2027-03", 25_800)]
+            .into_iter()
+            .map(|(month, cents)| (month.to_string(), cents))
+            .collect();
+
+        let (sheets, _) = sheets_for(&seasonal, &[]);
+
+        let own_cap = Value("Daily Lodging Cap", Cell::Money(12_000));
+        let at = sheets.summary.iter().position(|row| *row == own_cap);
+        assert_eq!(
+            sheets.summary[at.unwrap() + 1],
+            Value(
+                "Lodging Cap by Month",
+                text("2027-02: $188.00; 2027-03: $258.00")
+            )
+        );
+        // A trip with one cap has no such row.
+        let (plain, _) = sheets_for(&trip_from(dates.0, dates.1, vec![]), &[]);
+        assert!(
+            !plain
+                .summary
+                .iter()
+                .any(|row| matches!(row, Value("Lodging Cap by Month", _)))
         );
     }
 

@@ -80,6 +80,12 @@ export interface TripWorkspace {
   location: string;
   ruleset: Ruleset;
   lodging_cap_cents: number;
+  /**
+   * A daily lodging cap for each month of the trip ("2027-03" to whole cents),
+   * for a trip whose rate changes on the way. Rust leaves it out of a trip with
+   * one cap, and checks each lodging night against its month's cap.
+   */
+  lodging_caps_by_month?: Record<string, number>;
   mie_cap_cents: number;
   default_payment_method: PaymentMethod;
   receipts: ReceiptItem[];
@@ -96,6 +102,7 @@ export interface TripSummary {
   receipt_count: number;
   location: string;
   lodging_cap_cents: number;
+  lodging_caps_by_month: Record<string, number>;
   mie_cap_cents: number;
   default_payment_method: PaymentMethod;
 }
@@ -110,6 +117,10 @@ export interface PerDiemLookup {
   mie_cap_cents: number;
   lodging_varies: boolean;
   standard_rate: boolean;
+  /** Every month the trip touches; null where GSA had no rate to give for it. */
+  lodging_by_month: { month: string; cap_cents: number | null }[];
+  /** A later fiscal year of the trip has a different M&IE rate. */
+  mie_varies: boolean;
 }
 
 // What Rust's rules engine returns (src-tauri/src/rules_engine.rs). The window
@@ -135,6 +146,8 @@ export interface ComplianceFlag {
   message: string;
   receipt_id: string | null;
   line_item_id: string | null;
+  /** The line's place in its receipt. Two lines can share an id in a hand-edited trip.json. */
+  line_index: number | null;
 }
 
 export interface SplitDisbursement {
@@ -198,10 +211,13 @@ export interface RootStatus {
 export interface SyncConflict {
   expected_ms: number;
   found_ms: number;
+  /** Only when a parse ended in the conflict: Rust kept Claude's reading and says what to do. */
+  message?: string;
 }
 
 export function isSyncConflict(error: unknown): error is SyncConflict {
-  return (error as { kind?: unknown } | null)?.kind === "SyncConflict";
+  const kind = (error as { kind?: unknown } | null)?.kind;
+  return kind === "SyncConflict" || kind === "ParseKept";
 }
 
 export function errorMessage(error: unknown): string {

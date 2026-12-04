@@ -129,6 +129,9 @@ pub struct ComplianceFlag {
     pub message: String,
     pub receipt_id: Option<String>,
     pub line_item_id: Option<String>,
+    /// Where that line sits in its receipt's `line_items`. Ids can repeat in a
+    /// hand-edited or merged `trip.json`; a position cannot.
+    pub line_index: Option<usize>,
 }
 
 /// Whole cents. `total_claimed` is `reimbursable` plus `non_reimbursable`, and
@@ -265,9 +268,10 @@ pub fn evaluate(
                 message,
                 receipt_id: Some(receipt.id.clone()),
                 line_item_id: None,
+                line_index: None,
             });
         }
-        for line in &receipt.line_items {
+        for (line_index, line) in receipt.line_items.iter().enumerate() {
             let amount = line.total_cents;
             let mut outcome = LineOutcome {
                 reimbursable_cents: amount,
@@ -288,6 +292,7 @@ pub fn evaluate(
                 message,
                 receipt_id: Some(receipt.id.clone()),
                 line_item_id: Some(line.id.clone()),
+                line_index: Some(line_index),
             };
 
             if (unallowable || covered_by_mie) && note.is_none() {
@@ -349,14 +354,14 @@ pub fn evaluate(
                 match same_night {
                     Some(night) => {
                         night.base_cents = night.base_cents.saturating_add(line.base_cents);
-                        night.line_id = None;
+                        night.line = None;
                         night.charges.push(lines.len());
                     }
                     None => nights.push(Night {
                         date: &line.date,
                         base_cents: line.base_cents,
                         receipt_id: &receipt.id,
-                        line_id: Some(&line.id),
+                        line: Some((&line.id, line_index)),
                         charges: vec![lines.len()],
                     }),
                 }
@@ -365,9 +370,24 @@ pub fn evaluate(
         }
     }
 
-    let lodging_cap = cap(trip.lodging_cap_cents);
     if rules.lodging_over_cap_policy == LodgingOverCapPolicy::Flag {
-        for night in nights.iter().filter(|night| night.base_cents > lodging_cap) {
+        for night in &nights {
+            // A night is held to the cap of the month it falls in, when the trip
+            // has one for that month (ADR-018); otherwise to the trip's one cap.
+            let monthly = night
+                .date
+                .get(..7)
+                .and_then(|month| Some((month, *trip.lodging_caps_by_month.get(month)?)));
+            let lodging_cap = cap(monthly.map_or(trip.lodging_cap_cents, |(_, cents)| cents));
+            if night.base_cents <= lodging_cap {
+                continue;
+            }
+            let cap_name = match monthly {
+                Some((month, _)) => {
+                    format!("{} Daily Lodging Cap for {month}", dollars(lodging_cap))
+                }
+                None => format!("{} Daily Lodging Cap", dollars(lodging_cap)),
+            };
             let which = match night.date {
                 "" => "A lodging charge with no date".to_string(),
                 date => format!("Lodging on {date}"),
@@ -393,17 +413,15 @@ pub fn evaluate(
                     code,
                     Severity::Flag,
                     format!(
-                        "more than {percent}% of the {} Daily Lodging Cap. A night this far over needs its own level of approval.",
-                        dollars(lodging_cap)
+                        "more than {percent}% of the {cap_name}. A night this far over needs its own level of approval."
                     ),
                 ),
                 None => (
                     FlagCode::OverLodgingCap,
                     Severity::Warning,
                     format!(
-                        "{} over the {} Daily Lodging Cap.",
-                        dollars(night.base_cents.saturating_sub(lodging_cap)),
-                        dollars(lodging_cap)
+                        "{} over the {cap_name}.",
+                        dollars(night.base_cents.saturating_sub(lodging_cap))
                     ),
                 ),
             };
@@ -420,7 +438,8 @@ pub fn evaluate(
                 severity,
                 message,
                 receipt_id: Some(night.receipt_id.to_string()),
-                line_item_id: night.line_id.map(str::to_string),
+                line_item_id: night.line.map(|(id, _)| id.to_string()),
+                line_index: night.line.map(|(_, index)| index),
             });
         }
     }
@@ -440,12 +459,13 @@ pub fn evaluate(
     }
 }
 
-/// One night's lodging, before tax. `line_id` is kept only while a single line makes it up.
+/// One night's lodging, before tax. `line` (its id and its place in the receipt)
+/// is kept only while a single line makes it up.
 struct Night<'a> {
     date: &'a str,
     base_cents: i64,
     receipt_id: &'a str,
-    line_id: Option<&'a str>,
+    line: Option<(&'a str, usize)>,
     /// Where each charge of this night sits in the report's `lines`.
     charges: Vec<usize>,
 }
@@ -457,6 +477,7 @@ fn trip_flag(code: FlagCode, severity: Severity, message: String) -> ComplianceF
         message,
         receipt_id: None,
         line_item_id: None,
+        line_index: None,
     }
 }
 
@@ -608,6 +629,7 @@ pub(crate) mod tests {
             location: "Test City".to_string(),
             ruleset: Ruleset::Jtr,
             lodging_cap_cents: 12_000,
+            lodging_caps_by_month: std::collections::BTreeMap::new(),
             mie_cap_cents: 5_000,
             default_payment_method: Gtcc,
             receipts,
@@ -954,6 +976,89 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_lodging_night_is_held_to_the_cap_of_its_month_when_the_trip_has_monthly_caps() {
+        // GSA's rate for this trip is $188.00 in February and $258.00 in March.
+        let seasonal = TripWorkspace {
+            lodging_cap_cents: 18_800,
+            lodging_caps_by_month: [("2027-02", 18_800), ("2027-03", 25_800)]
+                .into_iter()
+                .map(|(month, cents)| (month.to_string(), cents))
+                .collect(),
+            ..trip(
+                "2027-02-26",
+                "2027-03-04",
+                vec![receipt(
+                    "hotel",
+                    vec![
+                        line("feb", Lodging, "2027-02-27", 20_000, 0, Gtcc),
+                        line("mar-under", Lodging, "2027-03-01", 20_000, 0, Gtcc),
+                        line("mar-over", Lodging, "2027-03-02", 30_000, 0, Gtcc),
+                        // More than 200% of March's cap, and under 300% of it:
+                        // against February's cap it would be over 300%.
+                        line("mar-far", Lodging, "2027-03-03", 60_000, 0, Gtcc),
+                        // No cap for April, and no date at all: the trip's own cap.
+                        line("apr", Lodging, "2027-04-01", 20_000, 0, Gtcc),
+                        line("undated", Lodging, "", 20_000, 0, Gtcc),
+                    ],
+                )],
+            )
+        };
+
+        let report = check(&seasonal);
+
+        let flagged: Vec<_> = report
+            .flags
+            .iter()
+            .map(|f| (f.code, f.line_item_id.as_deref()))
+            .collect();
+        assert_eq!(
+            flagged,
+            [
+                (FlagCode::OverLodgingCapTier2, Some("mar-far")),
+                (FlagCode::OverLodgingCap, Some("feb")),
+                (FlagCode::OverLodgingCap, Some("mar-over")),
+                (FlagCode::OverLodgingCap, Some("apr")),
+                (FlagCode::OverLodgingCap, Some("undated")),
+            ]
+        );
+        let message_for = |id: &str| {
+            let flag = report
+                .flags
+                .iter()
+                .find(|f| f.line_item_id.as_deref() == Some(id));
+            flag.unwrap().message.clone()
+        };
+        // Each message names the cap the night was held to, and its month when it is a monthly one.
+        assert!(
+            message_for("feb").contains("$12.00 over the $188.00 Daily Lodging Cap for 2027-02"),
+            "{}",
+            message_for("feb")
+        );
+        assert!(
+            message_for("mar-over")
+                .contains("$42.00 over the $258.00 Daily Lodging Cap for 2027-03"),
+            "{}",
+            message_for("mar-over")
+        );
+        assert!(
+            message_for("mar-far")
+                .contains("more than 200% of the $258.00 Daily Lodging Cap for 2027-03"),
+            "{}",
+            message_for("mar-far")
+        );
+        assert!(
+            message_for("apr").ends_with("$12.00 over the $188.00 Daily Lodging Cap."),
+            "{}",
+            message_for("apr")
+        );
+        assert!(
+            message_for("undated").ends_with("$12.00 over the $188.00 Daily Lodging Cap."),
+            "{}",
+            message_for("undated")
+        );
+    }
+
+    #[test]
     fn lodging_with_no_date_is_checked_one_line_at_a_time() {
         let report = check(&week(vec![receipt(
             "hotel",
@@ -967,6 +1072,47 @@ pub(crate) mod tests {
         let flag = the_flag(&report, FlagCode::OverLodgingCap);
         assert_eq!(flag.line_item_id.as_deref(), Some("c"));
         assert!(flag.message.contains("no date"), "{}", flag.message);
+    }
+
+    #[test]
+    fn flags_on_lines_that_share_an_id_say_which_line_by_its_position() {
+        // A hand-edited or merged trip.json can repeat a line id.
+        let report = check(&week(vec![receipt(
+            "hotel",
+            vec![
+                line("room", Lodging, "2026-01-12", 12_000, 0, Gtcc),
+                line("dup", Valet, "2026-01-12", 3_500, 0, Gtcc),
+                line("dup", Alcohol, "2026-01-12", 1_450, 0, Gtcc),
+                line("dup", Lodging, "2026-01-13", 13_000, 0, Gtcc),
+            ],
+        )]));
+
+        let where_: Vec<_> = report
+            .flags
+            .iter()
+            .map(|f| (f.code, f.line_item_id.as_deref(), f.line_index))
+            .collect();
+        assert_eq!(
+            where_,
+            [
+                (FlagCode::UnallowableCharge, Some("dup"), Some(1)),
+                (FlagCode::UnallowableCharge, Some("dup"), Some(2)),
+                (FlagCode::OverLodgingCap, Some("dup"), Some(3)),
+            ]
+        );
+        // A flag about a whole receipt or the whole trip names no line.
+        let missing = evaluate(
+            &week(vec![receipt(
+                "garage",
+                vec![line("a", Parking, "2026-01-12", 8_000, 0, Gtcc)],
+            )]),
+            &for_both(rules()),
+            &["garage".to_string()],
+        );
+        assert_eq!(
+            the_flag(&missing, FlagCode::MissingReceipt).line_index,
+            None
+        );
     }
 
     #[test]

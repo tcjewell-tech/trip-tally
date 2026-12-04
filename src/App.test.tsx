@@ -14,6 +14,7 @@ const summary: TripSummary = {
   receipt_count: 2,
   location: "Test City",
   lodging_cap_cents: 10000,
+  lodging_caps_by_month: {},
   mie_cap_cents: 5000,
   default_payment_method: "GTCC",
 };
@@ -108,6 +109,7 @@ test("Trip Settings on Trips Home edits a trip without opening it", async () => 
       location: "Test City",
       ruleset: "FTR",
       lodging_cap_cents: 10000,
+      lodging_caps_by_month: {},
       mie_cap_cents: 5000,
       default_payment_method: "GTCC",
     },

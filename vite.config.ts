@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
@@ -11,6 +11,8 @@ export default defineConfig(() => ({
   test: {
     environment: "jsdom",
     setupFiles: "./src/test-setup.ts",
+    // A session's worktree under .claude/ holds its own copy of these tests; it runs them itself.
+    exclude: [...configDefaults.exclude, ".claude/**"],
     // Vitest blanks out CSS by default; tokens.test.ts needs the real text.
     css: true,
   },
