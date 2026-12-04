@@ -62,6 +62,13 @@ fieldset {
   background: var(--color-manila);
 }
 
+/* Inside the folder, every quiet text (labels, captions, the dropzone, the Pending stamp, ghost
+   buttons) is the folder's own warm gray. Mixed values such as --field-box keep their :root color. */
+.card-manila,
+.rail {
+  --color-text-secondary: var(--color-manila-text-muted);
+}
+
 .card-manila li {
   border-bottom: var(--hairline) solid var(--rule-on-color);
 }
@@ -166,6 +173,8 @@ fieldset {
 /* The open receipt's status, stamped large in the Receipt Viewer's header. */
 .stamp-lg {
   flex: none;
+  /* Room above and below for the press, whose first frame is taller than the stamp at rest. */
+  margin-block: var(--space-xs);
   padding: var(--space-xs) var(--space-md);
   border-width: var(--stamp-line-heavy);
   font: var(--type-stamp-lg);
@@ -178,10 +187,14 @@ fieldset {
   border-width: calc(2 * var(--stamp-line-double));
 }
 
-/* The stamp lands once when a receipt's status is shown, unless motion is turned down. */
+/* The stamp lands once when a receipt's status is shown, unless motion is turned down.
+   It grows toward the file name, not past the header's right edge: the shift is half its growth.
+   (Measured 2026-12-04: growing from its middle, Needs Review went 6px past the edge even with
+   4px of margin; growing this way it keeps 15px of room.) */
 @keyframes stamp-press {
   from {
-    transform: rotate(var(--stamp-tilt-lg)) scale(var(--stamp-press-from));
+    transform: translateX(calc((1 - var(--stamp-press-from)) * 50%)) rotate(var(--stamp-tilt-lg))
+      scale(var(--stamp-press-from));
   }
 }
 
@@ -312,11 +325,6 @@ select.input {
   padding: var(--space-xs);
 }
 
-/* One scrolling area is enough: inside a window the lists grow and the window's body scrolls. */
-.modal-body .flags-list {
-  max-height: none;
-}
-
 /* Rows in the trips list and the receipt queue */
 
 .list-row {
@@ -425,9 +433,12 @@ select.input {
   padding-bottom: var(--space-xl);
 }
 
-/* The band runs edge to edge, and a window keeps the margins that center it. */
+/* The band runs edge to edge. The rest keeps its view margins and, on a wide window, stops at
+   the width it has at the 1280px minimum, centered, so names and dates do not drift apart. */
 .home > :not(.topbar, dialog) {
-  margin-inline: var(--space-xl);
+  box-sizing: border-box;
+  justify-self: center;
+  width: min(var(--home-width), 100% - 2 * var(--space-xl));
 }
 
 /* Trip Dashboard: the band, the summary, then the queue beside the workspace, each scrolling on its own. */
@@ -565,9 +576,17 @@ select.input {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   column-gap: var(--space-sm);
   align-content: start;
-  max-height: 20vh;
   margin-top: var(--space-sm);
+}
+
+/* Short, the list shows three whole rows and needs no box; expanded, it scrolls on its own. */
+.flags-list-expanded {
+  max-height: var(--flags-expanded-max);
   overflow-y: auto;
+}
+
+.flags-more {
+  margin-top: var(--space-xs);
 }
 
 .flag-row {

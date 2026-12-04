@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TripDashboard } from "./TripDashboard";
+import { FlagsPanel } from "./Compliance";
 import { backend, makeReceipt as receipt, makeReport } from "./test-setup";
 import type {
   ComplianceFlag,
@@ -332,6 +333,68 @@ test("the Compliance Flags panel words each flag, and Go to Receipt opens that r
 
   const viewer = within(screen.getByRole("region", { name: "Receipt Viewer" }));
   expect(viewer.getByRole("heading", { name: "hotel.pdf" })).toBeInTheDocument();
+});
+
+test("a long Compliance Flags list shows three whole rows, says how many more, and expands", async () => {
+  const taxi = receipt("taxi.pdf", "Pending");
+  const flags = [1, 2, 3, 4, 5].map((n) =>
+    flag("MISSING_RECEIPT", "Flag", `The file taxi-${n}.pdf is missing.`, taxi.id),
+  );
+  backend({ evaluate_trip_compliance: makeReport({ flag_count: 5, flags }) });
+  renderDashboard([taxi]);
+
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  // Whole rows only: the hidden ones are named, never cut off mid-row in a box.
+  expect(panel.getAllByRole("listitem")).toHaveLength(3);
+  expect(panel.getByText("Showing 3 of 5 rows.")).toBeInTheDocument();
+  const toggle = panel.getByRole("button", { name: "Expand All" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+  fireEvent.click(toggle);
+
+  expect(panel.getAllByRole("listitem")).toHaveLength(5);
+  expect(panel.getByText("Showing all 5 rows.")).toBeInTheDocument();
+  expect(panel.getByRole("button", { name: "Collapse" })).toHaveAttribute("aria-expanded", "true");
+
+  fireEvent.click(panel.getByRole("button", { name: "Collapse" }));
+
+  expect(panel.getAllByRole("listitem")).toHaveLength(3);
+});
+
+test("a list that shrinks to three rows while expanded starts short when it grows again", () => {
+  const rows = (count: number) =>
+    Array.from({ length: count }, (_, n) => flag("MISSING_RECEIPT", "Flag", `taxi-${n}.pdf is missing.`, "r"));
+  const panel = (count: number) => (
+    <FlagsPanel flags={rows(count)} flagCount={count} onGoToReceipt={() => {}} onOverride={() => {}} onMemo={() => {}} />
+  );
+  const { rerender } = render(panel(5));
+  fireEvent.click(screen.getByRole("button", { name: "Expand All" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(5);
+
+  rerender(panel(3));
+  rerender(panel(5));
+
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  expect(screen.getByRole("button", { name: "Expand All" })).toHaveAttribute(
+    "aria-controls",
+    screen.getByRole("list").id,
+  );
+});
+
+test("a short Compliance Flags list has no Expand All", async () => {
+  const taxi = receipt("taxi.pdf", "Pending");
+  backend({
+    evaluate_trip_compliance: makeReport({
+      flag_count: 3,
+      flags: [1, 2, 3].map((n) => flag("MISSING_RECEIPT", "Flag", `taxi-${n}.pdf is missing.`, taxi.id)),
+    }),
+  });
+  renderDashboard([taxi]);
+
+  const panel = within(await screen.findByRole("region", { name: "Compliance Flags" }));
+  expect(panel.getAllByRole("listitem")).toHaveLength(3);
+  expect(panel.queryByRole("button", { name: "Expand All" })).not.toBeInTheDocument();
+  expect(panel.queryByText(/^Showing/)).not.toBeInTheDocument();
 });
 
 test("the Compliance Flags panel says so when there is nothing to check", async () => {

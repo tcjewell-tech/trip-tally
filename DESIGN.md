@@ -31,6 +31,7 @@ Every text color is checked against every ground it sits on by `src/theme/tokens
 | `bandText` | `#FFFFFF` | `#FFFFFF` | Titles and buttons on the band |
 | `bandTextMuted` | `#C7CCE8` | `#C7CCE8` | Dates, sync status and quiet buttons on the band |
 | `manila` | `#F1E3B8` (folder) | `#211D10` | What is in a folder: the Receipt Queue, and the Trips list on Trips Home |
+| `manilaTextMuted` | `#6B5A33` (pencil on the folder) | `#BFAF85` | Takes the place of `textSecondary` on manila: labels, captions, the dropzone, the Pending stamp, quiet buttons |
 | `copyCanary` | `#FFF1A6` (card copy) | `#4A4208` | GTCC Split |
 | `copyPink` | `#FFD6DE` (traveler copy) | `#4B1524` | Personal Split |
 | `overlay` | `#1B203699` | `#04050BB3` | The dimmed area behind a window (the band color at 60% and 70%) |
@@ -63,9 +64,9 @@ Three voices, each with one job. All three ship with Windows; no font file is bu
 - **Desktop Window Bounds:** Min-width 1280px, Target 1440×900px, 100vh locked viewport with independent scroll areas in the Receipt Queue, the Receipt Viewer, and the Line Items.
 - **Buttons stay in view.** In the Line Items pane and in every window, the fields scroll and the row of buttons under them does not.
 - **Fields are form blocks:** the label sits inside the box, top left, with the typed value under it.
-- **Trips Home:** the trips folder is one ruled line on the desk (its label, its path, "Change"); the trips lie on manila, one ruled row each.
+- **Trips Home:** the trips folder is one ruled line on the desk (its label, its path, "Change"); the trips lie on manila, one ruled row each. Both are at most `1232px` wide (the width they have at the 1280px minimum) and centered on the desk, so a wide window looks like the minimum one.
 - **Receipt Viewer header:** the file name with its stamp at the right, then the row of tools from the left.
-- **Compliance Flags:** one set of columns for every row (stamp, message, "Go to Receipt", the row's own action), so each button keeps its place down the list.
+- **Compliance Flags:** one set of columns for every row (stamp, message, "Go to Receipt", the row's own action), so each button keeps its place down the list. A list longer than three rows shows the first three whole, says "Showing 3 of N rows.", and has an Expand All button; expanded, the list scrolls on its own at up to 40% of the window, so the panes below keep their buttons in view.
 - **A line item takes two rows** and never scrolls sideways: Date, Description, Total; then DTS Category, Base, Tax, Card. Every field shows its whole value at the 1280px minimum.
 
 ---
@@ -88,7 +89,7 @@ A stamp is an outlined box, never filled: uppercase `label` type in the ink colo
 |---|---|---|---|
 | Verified | ✓ | `success` | double rule, 3px |
 | Needs Review, and every warning | ⚠ | `warning` | dashed, 1.5px |
-| Pending, and every note | ○ / ℹ | `textSecondary` | dotted, 1.5px |
+| Pending, and every note | ○ / ℹ | `textSecondary` (`manilaTextMuted` on manila) | dotted, 1.5px |
 | Unallowable, and every flag | ✕ | `danger` | solid, 2px |
 | Parsing | ⟳ (turns) | `accent` | solid, 1.5px |
 
@@ -137,6 +138,7 @@ Franklin Gothic Medium, Consolas and Segoe UI ship with Windows 10 and 11. Each 
 
 - 2026-11-29: the first system, "Ledger Precision" from the Stitch handoff (slate grounds, one blue accent, pill badges, Inter and JetBrains Mono, neither of them installed or bundled). Six contrast pairs were corrected with the owner that day.
 - 2026-12-03: the owner asked for new looks, saw four sketches of the Trip Dashboard in light and dark, and chose File Copy. Every value in sections 1 to 5 changed. The direction and its reasons are in `.impeccable/surfaces/src-tripdashboard-tsx.md`. The owner approved the values as built the same day, with the large stamp at 28px (it was first built at 18px; the chosen sketch drew it at about 30px).
+- 2026-12-04: UI polish after the outside audit. The owner approved `manilaTextMuted` (`#6B5A33` light, `#BFAF85` dark): quiet text on manila had been the cool blue-gray `textSecondary`, which passed but read as a different paper. It is tested on manila, on `surface` (a chosen row) and on `surfaceSubtle` (a hovered quiet button). The same day the owner chose a cap on Trips Home's width (section 3) and an Expand All on a long Compliance Flags list.
 
 ### Questions settled on 2026-12-03
 

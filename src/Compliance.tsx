@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { formatMoney } from "./money";
 import type {
   ComplianceFlag,
@@ -106,6 +106,9 @@ export const TITLES: Record<FlagCode, string> = {
   TRIP_DATES_INVALID: "Trip Dates",
 };
 
+/** A longer list shows this many whole rows until Expand All (DESIGN.md section 3). */
+const COMPACT_ROWS = 3;
+
 /** The engine's flags, each with its explanation and a jump to the receipt it is about. */
 export function FlagsPanel({
   flags,
@@ -132,6 +135,17 @@ export function FlagsPanel({
   // The rows that are not counted as flags are Info notes; say so beside the count.
   const notes = flags.length - flagCount;
   const noteCount = notes > 0 ? `, ${notes} ${notes === 1 ? "note" : "notes"}` : "";
+  const [expandAll, setExpandAll] = useState(false);
+  const long = flags.length > COMPACT_ROWS;
+  // A list that shrinks to three rows drops the choice, so a longer one starts short again.
+  if (expandAll && !long) setExpandAll(false);
+  const expanded = expandAll && long;
+  const listId = useId();
+  // A row whose override reason is being typed stays on screen even past the first three.
+  const shown =
+    !long || expandAll
+      ? flags
+      : flags.filter((flag, index) => index < COMPACT_ROWS || noting?.flag === keyOf(flag));
   return (
     <section className="flags-panel" aria-label="Compliance Flags">
       <details open>
@@ -141,8 +155,8 @@ export function FlagsPanel({
         {flags.length === 0 ? (
           <p className="muted">No compliance flags.</p>
         ) : (
-          <ul className="flags-list">
-            {flags.map((flag) => {
+          <ul id={listId} className={expanded ? "flags-list flags-list-expanded" : "flags-list"}>
+            {shown.map((flag) => {
               const { glyph, className } = SEVERITIES[flag.severity];
               const { receipt_id, line_item_id } = flag;
               const typing = noting !== null && noting.flag === keyOf(flag);
@@ -232,6 +246,24 @@ export function FlagsPanel({
               );
             })}
           </ul>
+        )}
+        {long && (
+          <div className="row flags-more">
+            <p className="text-caption grow">
+              {expanded
+                ? `Showing all ${flags.length} rows.`
+                : `Showing ${shown.length} of ${flags.length} rows.`}
+            </p>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-expanded={expanded}
+              aria-controls={listId}
+              onClick={() => setExpandAll(!expanded)}
+            >
+              {expanded ? "Collapse" : "Expand All"}
+            </button>
+          </div>
         )}
       </details>
     </section>
