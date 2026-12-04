@@ -27,6 +27,8 @@ function contrast(one: string, other: string) {
 const TEXT_ON_GROUNDS: [text: string, grounds: string[]][] = [
   ["textPrimary", ["background", "surface", "surfaceSubtle", "accentSubtle", "manila", "copyCanary", "copyPink"]],
   ["textSecondary", ["background", "surface", "surfaceSubtle", "manila"]],
+  // Quiet text in the folder; a chosen row is paper, and a hovered ghost button surfaceSubtle.
+  ["manilaTextMuted", ["manila", "surface", "surfaceSubtle"]],
   ["accent", ["surface", "manila"]],
   ["success", ["surface", "manila", "successBg"]],
   ["warning", ["surface", "manila", "warningBg"]],
@@ -53,7 +55,7 @@ test.each([
 });
 
 test("tokens.css carries every DESIGN.md color token, light and dark", () => {
-  expect(colorRows).toHaveLength(22);
+  expect(colorRows).toHaveLength(23);
   for (const [, name, lightHex, darkHex] of colorRows) {
     const token = `--color-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
     expect(light, `${token} light`).toContain(`${token}: ${lightHex};`);

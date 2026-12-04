@@ -70,7 +70,10 @@ export function ExportModal({
     (bundled !== null && builtFrom.bundle !== snapshot);
   /** The button that started the job running now. */
   const pressed = useRef<HTMLButtonElement | null>(null);
-  const status = useRef<HTMLDivElement>(null);
+  /** The job that ran last, and where each job's result or error is on screen. */
+  const lastJob = useRef<"export" | "bundle" | null>(null);
+  const exportResult = useRef<HTMLDivElement>(null);
+  const bundleResult = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const element = dialog.current;
@@ -85,9 +88,11 @@ export function ExportModal({
   useEffect(() => {
     if (busy !== null || !pressed.current) return;
     pressed.current.focus();
-    // The window's body scrolls, so the result or the error above it can land below
-    // what is in view. The test DOM has no scrollIntoView.
-    status.current?.scrollIntoView?.({ block: "nearest" });
+    // The window's body scrolls, so a result can land below what is in view, and with both
+    // results on screen the newest may be under the older one. The job that just ended
+    // brings its own result or error into view. The test DOM has no scrollIntoView.
+    const result = lastJob.current === "bundle" ? bundleResult : exportResult;
+    result.current?.scrollIntoView?.({ block: "nearest" });
   }, [busy]);
 
   const unverified = receipts.filter((receipt) => receipt.status !== "Verified");
@@ -106,6 +111,7 @@ export function ExportModal({
   function exportSheet() {
     // The receipts at the press; a change while Rust works leaves the result marked out of date.
     const from = snapshot;
+    lastJob.current = "export";
     setBusy("export");
     clearResult();
     invoke<Exported>("export_trip_spreadsheet", {
@@ -131,6 +137,7 @@ export function ExportModal({
 
   function buildBundle() {
     const from = snapshot;
+    lastJob.current = "bundle";
     setBusy("bundle");
     setBundled(null);
     setBundleError(null);
@@ -337,12 +344,12 @@ export function ExportModal({
           </fieldset>
 
           {error && (
-            <p role="alert" className="banner banner-danger">
+            <div role="alert" ref={exportResult} className="banner banner-danger">
               {error}
-            </p>
+            </div>
           )}
           {bundleError && (
-            <div role="alert" className="banner banner-danger field">
+            <div role="alert" ref={bundleResult} className="banner banner-danger field">
               <p>{bundleError}</p>
               {/* Receipts bundled before the failure are already in the folder. */}
               <div className="row">
@@ -354,7 +361,7 @@ export function ExportModal({
           )}
           {/* Always in the page: a screen reader announces what appears inside a
               status region, and may skip one that arrives already filled. */}
-          <div role="status" ref={status} className="form">
+          <div role="status" className="form">
             {/* The pressed button is disabled while it works, so a screen reader would
                 not read its new label. Said here, it is announced. */}
             {busy && <p className="visually-hidden">{BUSY_LABEL[busy]}</p>}
@@ -365,7 +372,7 @@ export function ExportModal({
               </p>
             )}
             {exported && (
-              <div className="banner banner-success field">
+              <div ref={exportResult} className="banner banner-success field">
                 <p>
                   <span aria-hidden="true">✓ </span>
                   Export saved:
@@ -388,7 +395,10 @@ export function ExportModal({
             )}
             {bundled && (
               // Nothing copied is a warning, said by the glyph and the count as well as the color.
-              <div className={`banner ${bundledCount > 0 ? "banner-success" : "banner-warning"} field`}>
+              <div
+                ref={bundleResult}
+                className={`banner ${bundledCount > 0 ? "banner-success" : "banner-warning"} field`}
+              >
                 <p>
                   <span aria-hidden="true">{bundledCount > 0 ? "✓ " : "⚠ "}</span>
                   <span className="text-figure">{bundledCount}</span>{" "}

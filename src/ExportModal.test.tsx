@@ -624,7 +624,53 @@ test("a finished job's result is scrolled into view, once, and opening the windo
 
   // The window's body scrolls, so a result would otherwise land below what is in view.
   expect(scroll.mock.contexts).toHaveLength(1);
-  expect(scroll.mock.contexts[0]).toBe(modal.getByRole("status"));
+  expect(scroll.mock.contexts[0]).toHaveTextContent(BUNDLE);
+});
+
+test("with both results on screen, the job that just finished scrolls its own result into view", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  backend({
+    export_trip_spreadsheet: { folder: EXPORTS, files: [XLSX] },
+    build_receipt_bundle: bundleReport(),
+  });
+  const modal = renderModal([receipt("hotel.pdf", "Verified")]);
+  const exportButton = modal.getByRole("button", { name: "Export DTS Sheet" });
+  const bundleButton = modal.getByRole("button", { name: "Build Receipt Bundle" });
+
+  fireEvent.click(exportButton);
+  await modal.findByText(XLSX);
+  fireEvent.click(bundleButton);
+  await modal.findByText(BUNDLE);
+  fireEvent.click(exportButton);
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(3));
+
+  // Each scroll lands on the result of the job that just ended, never the other one.
+  const [first, second, third] = scroll.mock.contexts as Element[];
+  expect(first).toHaveTextContent(XLSX);
+  expect(first).not.toHaveTextContent(BUNDLE);
+  expect(second).toHaveTextContent(BUNDLE);
+  expect(second).not.toHaveTextContent(XLSX);
+  expect(third).toHaveTextContent(XLSX);
+  // Focus goes back to the button that was pressed.
+  expect(exportButton).toHaveFocus();
+});
+
+test("a failed job scrolls its own error into view", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const failed = "the disk is full.";
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "build_receipt_bundle") throw { kind: "Io", message: failed };
+    throw new Error(`unexpected command ${command}`);
+  });
+  const modal = renderModal([receipt("hotel.pdf", "Verified")]);
+
+  fireEvent.click(modal.getByRole("button", { name: "Build Receipt Bundle" }));
+  await modal.findByText(failed);
+
+  expect(scroll.mock.contexts).toHaveLength(1);
+  expect(scroll.mock.contexts[0]).toHaveTextContent(failed);
 });
 
 test("an export and a bundle each keep their own result on screen", async () => {

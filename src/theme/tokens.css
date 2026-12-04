@@ -27,6 +27,7 @@
   --color-band-text: #FFFFFF;
   --color-band-text-muted: #C7CCE8;
   --color-manila: #F1E3B8;
+  --color-manila-text-muted: #6B5A33;
   --color-copy-canary: #FFF1A6;
   --color-copy-pink: #FFD6DE;
   --color-overlay: #1B203699;
@@ -69,6 +70,10 @@
   --space-lg: 16px; /* panel gutter */
   --space-xl: 24px; /* view margins */
 
+  /* §3 Layout bounds */
+  --home-width: 1232px; /* Trips Home: the 1280px minimum window less its two view margins */
+  --flags-expanded-max: 40vh; /* an expanded Compliance Flags list; the panes below keep the rest */
+
   /* §3, §5 and §6 Shape, stamps and focus */
   --radius: 2px;
   --hairline: 1px;
@@ -106,6 +111,7 @@
     --color-band-text: #FFFFFF;
     --color-band-text-muted: #C7CCE8;
     --color-manila: #211D10;
+    --color-manila-text-muted: #BFAF85;
     --color-copy-canary: #4A4208;
     --color-copy-pink: #4B1524;
     --color-overlay: #04050BB3;
